@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State as TState};
 
-pub const DEFAULT_REPO: &str = "DiamondZachF/music-client";
+pub const DEFAULT_REPO: &str = "quietcassette/music-client";
 const KEY_REPO: &str = "update.repo";
 const KEY_ON_LAUNCH: &str = "update.check_on_launch";
 const KEY_LAST_CHECK: &str = "update.last_check";

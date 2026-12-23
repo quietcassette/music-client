@@ -144,7 +144,7 @@ fn host_and_repo_rules() {
     for h in ["evil.com", "github.com.evil.com", "notgithub.com", "githubusercontent.com.evil.io", "xgithubusercontent.com", ""] {
         assert!(!host_allowed(h), "{h}");
     }
-    assert!(valid_repo("DiamondZachF/music-client"));
+    assert!(valid_repo("quietcassette/music-client"));
     for bad in ["", "a", "a/", "/b", "a/b/c", "a b/c", "a/../b", "a/b?x=1", "a@b/c"] {
         assert!(!valid_repo(bad), "{bad}");
     }
