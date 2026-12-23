@@ -122,8 +122,20 @@ class PlaybackCoordinator(
     /** Something else was chosen: a song that is still on its way does not begin any more. */
     fun dropStart() { if (starting?.isActive == true) { epoch++; starting?.cancel() } }
 
-    /** A line of the queue on a car's screen. */
-    fun goTo(entry: ULong) { scope.launch { if (withContext(Dispatchers.IO) { core.selectEntry(entry) }) startEntry(entry) } }
+    /**
+     * A line of the queue on a car's screen. The songs in between are skipped: the one that plays moves up to the chosen one, so Previous
+     * goes back to what was heard and not to a song that was passed over. Nothing is taken out; a list that repeats still has them all.
+     */
+    fun goTo(entry: ULong) {
+        scope.launch {
+            if (queueing.withLock { withContext(Dispatchers.IO) { skipTo(entry) } }) startEntry(entry)
+        }
+    }
+    private fun skipTo(entry: ULong): Boolean {
+        val q = core.queueView(); val from = q.items.indexOfFirst { it.entryId == q.currentEntry }; val to = q.items.indexOfFirst { it.entryId == entry }
+        if (from >= 0 && to > from + 1) core.moveQueueEntry(q.items[from].entryId, (to - 1).toUInt())
+        return core.selectEntry(entry)
+    }
 
     /** On (or back) by so much in a book; the end of one of its files is no border. */
     private fun skip(book: StreamSource, by: Long) {
@@ -249,7 +261,7 @@ class PlaybackCoordinator(
     suspend fun play(req: PlayRequest) {
         val (entry, at) = queueing.withLock {
             withContext(Dispatchers.IO) {
-                if (req.entry != null) req.entry.takeIf { core.selectEntry(it) }?.let { it to 0L }
+                if (req.entry != null) req.entry.takeIf(::skipTo)?.let { it to 0L }
                 else if (req.book != null) runCatching { core.bookPlay(req.book, req.atMs?.toULong()) }.getOrNull()?.let { it.entryId to it.startMs.toLong() }
                 else runCatching { core.playTracks(req.tracks, req.index.toUInt(), req.ctx)?.also { if (req.shuffle) core.setShuffle(true) } }.getOrNull()?.let { it to 0L }
             }

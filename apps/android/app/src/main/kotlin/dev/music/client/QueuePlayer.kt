@@ -11,7 +11,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import uniffi.music_android.QueueItem
 
 /**
- * What cars, watches and the system see of the player: the whole queue of the core around the song that plays. The player below holds
+ * What cars, watches and the system see of the player: the queue of the core, with the song that plays at the top. The player below holds
  * only this song and, shortly before it ends, the next one, so on its own the queue screen of Android Auto would show a single line.
  *
  * Only the list is another one. Everything that is asked of the player goes on to [core] below, except a tap on a line of the queue:
@@ -33,14 +33,13 @@ class QueuePlayer(private val app: MusicApp, private val core: Player, private v
         val at = all.indexOfFirst { it.entryId == entry }
         // In the moment of a change the player may already be further than the list, or the other way round.
         if (at < 0) return state
-        val from = (at - BEFORE).coerceAtLeast(0)
-        val part = all.subList(from, (at + AFTER + 1).coerceAtMost(all.size))
+        val part = all.subList(at, (at + AFTER + 1).coerceAtMost(all.size))
         if (lines.first != part) lines = part.toList() to part.map(::line)
         val list = lines.second.toMutableList()
         // The line of the song that plays is the player's own, with its real length, tracks and picture.
-        list[at - from] = MediaItemData.Builder(entry).setMediaItem(now).setMediaMetadata(core.mediaMetadata).setTracks(core.currentTracks)
+        list[0] = MediaItemData.Builder(entry).setMediaItem(now).setMediaMetadata(core.mediaMetadata).setTracks(core.currentTracks)
             .setDurationUs(if (core.duration == C.TIME_UNSET) C.TIME_UNSET else core.duration * 1000).setIsSeekable(core.isCurrentMediaItemSeekable).setIsDynamic(core.isCurrentMediaItemDynamic).build()
-        return state.buildUpon().setPlaylist(list).setCurrentMediaItemIndex(at - from).build()
+        return state.buildUpon().setPlaylist(list).setCurrentMediaItemIndex(0).build()
     }
 
     private fun line(i: QueueItem): MediaItemData {
@@ -62,8 +61,7 @@ class QueuePlayer(private val app: MusicApp, private val core: Player, private v
     }
 
     private companion object {
-        /** Some of what was played, and more than anyone scrolls through while driving. A long playlist would be sent whole at each change. */
-        const val BEFORE = 10
+        /** More than anyone scrolls through while driving. A long playlist would be sent whole at each change. */
         const val AFTER = 100
     }
 }

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/core", "crates/dev-cli", "crates/android-ffi", "apps/windows/src-tauri"]
 
 [workspace.package]
-version = "0.4.3"
+version = "0.4.4"
 edition = "2021"
 license = "GPL-3.0-only"
 publish = false

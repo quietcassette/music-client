@@ -17,8 +17,8 @@ android {
         applicationId = "dev.music.client"
         minSdk = 28
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.4.3"
+        versionCode = 14
+        versionName = "0.4.4"
         // arm64-v8a only (REQUIREMENTS.md 30.2): the Rust library is built for this ABI alone.
         ndk { abiFilters += "arm64-v8a" }
     }

@@ -286,14 +286,22 @@ class CarTest {
         assertEquals(listOf("Song 1", "Song 2", "Song 3", "Song 4"), shown()); assertEquals(0, player.currentMediaItemIndex)
         assertEquals("length of the song that plays", 40_000.0, player.duration.toDouble(), 500.0)
         assertEquals("content", player.getMediaItemAt(2).mediaMetadata.artworkUri?.scheme)
+        // The song that plays is always the first line; what lay in between is skipped.
+        fun top() = player.currentMediaItemIndex == 0 && shown().first() == player.mediaMetadata.title.toString()
         player.seekToDefaultPosition(2)
-        plays("a line of the queue", "Song 3") { bg { app.core.queueView() }.current()?.title == "Song 3" && player.currentMediaItemIndex == 2 }
-        player.seekToNext(); plays("the wheel's next", "Song 4") { player.currentMediaItemIndex == 3 }
-        player.seekToPrevious(); plays("the wheel's previous", "Song 3") { player.currentMediaItemIndex == 2 }
-        // Into the next one by itself: the list stays, the mark moves on.
-        player.seekTo(37_000); plays("by itself", "Song 4") { player.currentMediaItemIndex == 3 && shown().size == 4 }
-        bg { app.core.addToQueue(songs[0]); app.refreshQueue() }; wait(3_000) { shown().size == 5 }
-        assertEquals("an added song", "Song 1", shown().last())
+        plays("a line of the queue", "Song 3") { top() && shown() == listOf("Song 3", "Song 4") && bg { app.core.queueView() }.current()?.title == "Song 3" }
+        player.seekToPrevious(); plays("back to what was heard, not to a skipped one", "Song 1") { top() && shown() == listOf("Song 1", "Song 3", "Song 4") }
+        player.seekToNext(); plays("the wheel's next", "Song 3") { top() }
+        assertEquals("nothing is lost", 4, bg { app.core.queueView() }.items.size)
+        // Into the next one by itself: it moves up to the top.
+        player.seekTo(37_000); plays("by itself", "Song 4") { top() && shown() == listOf("Song 4") }
+        bg { app.core.addToQueue(songs[0]); app.refreshQueue() }; wait(3_000) { shown().size == 2 }
+        assertEquals("an added song", listOf("Song 4", "Song 1"), shown())
+        // The same in a shuffled list.
+        tap("sh|" + own); wait(3_000) { false }; plays("shuffled", player.mediaMetadata.title.toString()) { shown().size == 4 && top() }
+        val order = shown(); player.seekToDefaultPosition(3)
+        plays("the last line, shuffled", order[3]) { top() && shown() == listOf(order[3]) }
+        player.seekToPrevious(); plays("and back", order[0]) { shown() == listOf(order[0], order[3]) }
         stopService(); running = null
     }
 
