@@ -83,6 +83,8 @@ open class MusicApp : Application(), SingletonImageLoader.Factory {
     val queue: StateFlow<QueueView?> get() = _queue
     /** Background thread only. */
     fun refreshQueue() { _queue.value = core.queueView(); parked.value = core.parkedTrack() }
+    /** A song was liked, or not any more: on a page of the app, or in the car. */
+    val likesChanged = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     /** The song that waits while a book plays. */
     val parked = MutableStateFlow<uniffi.music_android.Track?>(null)
     /** Same, from any thread (main-thread callers must use this). */

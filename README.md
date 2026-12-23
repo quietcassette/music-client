@@ -66,6 +66,18 @@ The installer is written to `target/release/bundle/nsis/`. Tests: after `npm run
 
 `apps/android` has the same look and most of the features of the Windows app: search, Home, library, similar songs, synced lyrics, music videos, your own files, audiobooks and Android Auto. Covers and lyrics of own files are read from inside the files there; pictures and `.lrc` files beside them are not visible to the app. It lacks the statistics, equalizer and mini player. It is new and has been checked on a PC only, not on a phone yet. Android 9 or later, 64-bit ARM.
 
+### Android Auto
+
+Home, Library, Audiobooks and Local files, search and voice. Android Auto hides apps that do not come from the Play Store until you allow them, once:
+
+1. On the phone open the settings of Android Auto and tap **Version** at the bottom, then tap the version text about ten times until it offers the developer settings.
+2. Three dots at the top right, **Developer settings**, turn on **Unknown sources**. This is not the same as Android's permission to install unknown apps.
+3. Disconnect the phone from the car and connect it again. If Music is still missing, look under **Customize launcher** in the settings of Android Auto.
+
+On GrapheneOS, Android Auto comes from its own App Store and needs the permissions described in the [GrapheneOS usage guide](https://grapheneos.org/usage#android-auto).
+
+It has not been tried in a real car yet.
+
 Needed: Android SDK with NDK 27, JDK 21 or later, `rustup target add aarch64-linux-android`, `cargo install cargo-ndk`, and `libclang` (`LIBCLANG_PATH`). With `ANDROID_NDK_HOME` and `JAVA_HOME` set:
 
 ```bash

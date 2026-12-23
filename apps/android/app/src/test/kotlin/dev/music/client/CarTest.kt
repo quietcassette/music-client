@@ -1,0 +1,293 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package dev.music.client
+
+import android.content.ComponentName
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Bundle
+import android.os.Looper
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.session.CommandButton
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaBrowser
+import androidx.media3.session.MediaConstants
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionToken
+import coil3.imageDecoderEnabled
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.annotation.Config
+import uniffi.music_android.PlaybackCtx
+import uniffi.music_android.RepeatKind
+import uniffi.music_android.Track
+import java.io.File
+import java.io.FileNotFoundException
+import java.util.concurrent.TimeUnit
+
+/** Android Auto without a car: whether it can find the app, what it is shown, and what happens when something in it is touched. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = AccountApp::class)
+class CarTest {
+    private val app get() = RuntimeEnvironment.getApplication() as AccountApp
+    private val car = MediaSession.ControllerInfo.createTestOnlyControllerInfo("com.google.android.projection.gearhead", 1, 1, 0, 0, false, Bundle.EMPTY, true)
+    private val stranger = MediaSession.ControllerInfo.createTestOnlyControllerInfo("com.example.other", 1, 2, 0, 0, false, Bundle.EMPTY, true)
+
+    private fun wait(ms: Long, until: () -> Boolean): Long {
+        val t = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t < ms && !until()) { Thread.sleep(5); shadowOf(Looper.getMainLooper()).idleFor(5, TimeUnit.MILLISECONDS) }
+        return System.currentTimeMillis() - t
+    }
+    private fun <T> bg(f: () -> T): T {
+        var r: Result<T>? = null
+        Thread { r = runCatching(f) }.start()
+        wait(30_000) { r != null }
+        return r!!.getOrThrow()
+    }
+    private fun <T> ask(f: ListenableFuture<T>): T { wait(15_000) { f.isDone }; return f.get(1, TimeUnit.SECONDS) }
+
+    private fun wav(f: File, seconds: Int) {
+        val n = 8000 * seconds
+        val b = java.nio.ByteBuffer.allocate(44 + n).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()).putInt(36 + n).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(8000).putInt(8000).putShort(1).putShort(8).put("data".toByteArray()).putInt(n)
+        while (b.hasRemaining()) b.put((128 + b.position() % 3).toByte())
+        f.parentFile!!.mkdirs(); f.writeBytes(b.array())
+    }
+    /** Four own songs with a cover; no account and no network. */
+    private fun songs(): List<Track> {
+        val music = File(app.cacheDir, "own/Band/Record")
+        for (i in 1..4) wav(File(music, "0$i - Song $i.wav"), 40)
+        File(music, "cover.jpg").outputStream().use { Bitmap.createBitmap(900, 900, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        bg { app.core.setSetting("queue.similar", "0"); app.core.localSetFolders(listOf(music.parentFile!!.parent!!)) }
+        return bg { app.core.localTracks() }.sortedBy { it.title }
+    }
+    private fun service(): ServiceController<PlaybackService> {
+        val s = Robolectric.buildService(PlaybackService::class.java).create()
+        val name = ComponentName(app, PlaybackService::class.java)
+        shadowOf(app).setComponentNameAndServiceForBindService(name, s.get().onBind(Intent(MediaLibraryService.SERVICE_INTERFACE).setComponent(name)))
+        return s
+    }
+    private fun browser() = ask(MediaBrowser.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java))).buildAsync())
+    private fun PlaybackService.session() = onGetSession(car)
+    private fun PlaybackService.library() = callback as MediaLibraryService.MediaLibrarySession.Callback
+
+    @Test fun androidAutoFindsTheApp() {
+        val info = app.packageManager.getApplicationInfo(app.packageName, android.content.pm.PackageManager.GET_META_DATA)
+        val xml = app.resources.getXml(info.metaData.getInt("com.google.android.gms.car.application"))
+        val uses = ArrayList<String>()
+        while (xml.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) if (xml.eventType == org.xmlpull.v1.XmlPullParser.START_TAG && xml.name == "uses") uses += xml.getAttributeValue(null, "name")
+        assertEquals(listOf("media"), uses)
+        for (action in listOf("android.media.browse.MediaBrowserService", MediaLibraryService.SERVICE_INTERFACE))
+            assertEquals(1, app.packageManager.queryIntentServices(Intent(action).setPackage(app.packageName), 0).size)
+        assertEquals(1, app.packageManager.queryIntentActivities(Intent("android.media.action.MEDIA_PLAY_FROM_SEARCH").setPackage(app.packageName), 0).size)
+    }
+
+    @Test fun theCarMayBrowseAndPressAndOthersMayNot() {
+        val s = service(); val it = s.get()
+        val buttons = listOf(PlaybackService.ACTION_LIKE, PlaybackService.ACTION_SHUFFLE, PlaybackService.ACTION_REPEAT, PlaybackService.ACTION_BACK, PlaybackService.ACTION_ON).map { a -> SessionCommand(a, Bundle.EMPTY) }
+        val forCar = it.callback.onConnect(it.session(), car).availableSessionCommands
+        assertTrue(buttons.all { b -> forCar.contains(b) } && forCar.contains(SessionCommand.COMMAND_CODE_LIBRARY_GET_CHILDREN) && forCar.contains(SessionCommand.COMMAND_CODE_LIBRARY_SEARCH))
+        assertFalse(forCar.contains(PlaybackService.CMD_START_ENTRY) || forCar.contains(PlaybackService.CMD_STOP_PLAYBACK) || forCar.contains(PlaybackService.CMD_VIDEO))
+        val forOthers = it.callback.onConnect(it.session(), stranger).availableSessionCommands
+        assertFalse(buttons.any { b -> forOthers.contains(b) } || forOthers.contains(SessionCommand.COMMAND_CODE_LIBRARY_GET_CHILDREN))
+        s.destroy()
+    }
+
+    /** Opens everything there is, and asks for each thing that can be played. */
+    private fun walk(library: AutoLibrary): Map<String, List<MediaItem>> {
+        val seen = LinkedHashMap<String, List<MediaItem>>()
+        fun open(id: String, depth: Int) {
+            if (id in seen) return
+            assertTrue("too deep: $id", depth <= 6)
+            val l = runBlocking { library.children(id) }
+            seen[id] = l
+            assertEquals("the same twice in $id", l.size, l.distinctBy { it.mediaId }.size)
+            // Lines of one heading have to stand together, or the car shows the heading again.
+            val heads = l.map { it.mediaMetadata.extras?.getString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE) }
+            assertEquals("headings of $id", heads.distinct().size, heads.filterIndexed { i, h -> i == 0 || heads[i - 1] != h }.size)
+            for (m in l) {
+                val d = m.mediaMetadata
+                assertFalse("no name: ${m.mediaId}", d.title.isNullOrBlank())
+                assertTrue("neither or both: ${m.mediaId}", d.isBrowsable!! != d.isPlayable!!)
+                d.artworkUri?.let { u -> assertTrue("a car cannot open $u", u.scheme == "content" || u.scheme == "android.resource" && app.resources.getIdentifier(u.pathSegments[1], u.pathSegments[0], u.authority) != 0) }
+                if (d.isBrowsable!!) open(m.mediaId, depth + 1)
+                else runBlocking { library.resolvePlay(MediaItem.Builder().setMediaId(m.mediaId).build()) }.let { r ->
+                    assertTrue("cannot be played: ${m.mediaId}", r != null && (r.book != null || r.tracks[r.index].let { t -> m.mediaId.startsWith("sh|") || t.title == d.title.toString() }))
+                }
+            }
+        }
+        open(AutoLibrary.ROOT, 0)
+        return seen
+    }
+
+    @Test fun everyMenuOpensAndEverySongInItPlays() {
+        val songs = songs()
+        bg { app.core.setLiked(songs[1], true); app.core.localCreatePlaylist("Road").let { app.core.addToPlaylist(it, songs[2]) }; app.core.recordPlay(songs[0]) }
+        val seen = bg { walk(AutoLibrary(app)) }
+        println("play car menus ${seen.map { (k, v) -> "${k.take(24)}: ${v.size}" }}")
+        val root = seen.getValue(AutoLibrary.ROOT)
+        assertEquals(listOf("Home", "Library", "Local files"), root.map { it.mediaMetadata.title.toString() })
+        assertTrue(root.all { it.mediaMetadata.isBrowsable!! && it.mediaMetadata.artworkUri != null })
+        for (id in listOf(AutoLibrary.OWN_ALBUMS, AutoLibrary.OWN_ARTISTS, AutoLibrary.OWN_SONGS, AutoLibrary.OWN_LIKED, AutoLibrary.FOLDERS)) assertTrue(id, seen.getValue(id).isNotEmpty())
+        assertEquals("Song 3", seen.getValue(seen.keys.first { it.startsWith("pl|") })[1].mediaMetadata.title.toString())
+        // By voice, without network.
+        fun said(q: String) = bg { runBlocking { AutoLibrary(app).resolvePlay(MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(q).build()).build()) } }
+        assertEquals("Song 4", said("song 4")!!.let { it.tracks[it.index].title })
+        assertEquals("Song 3", said("my Road playlist")!!.let { it.tracks[it.index].title })
+    }
+
+    /** The same with books, from the stand-in server. */
+    @Test fun aBookAndItsChaptersAreInTheCar() {
+        val at = System.getenv("MUSIC_BOOKS"); assumeTrue(at != null)
+        bg { app.core.booksSignIn("http://$at", "sam", "test-only", true); app.core.booksRefresh() }
+        val a = bg { app.core.books() }.first { it.title.startsWith("The Long") }
+        bg { app.core.bookPlay(a.id, 50_000uL); app.core.saveSession(50_000uL); app.core.noteSeek(50_000uL); app.core.setPlaying(false, 50_000uL) }
+        val library = AutoLibrary(app)
+        val seen = bg { walk(library) }
+        println("play book car menus ${seen.map { (k, v) -> "${k.take(24)}: ${v.map { it.mediaMetadata.title }}" }}")
+        assertTrue(seen.getValue(AutoLibrary.ROOT).any { it.mediaId == AutoLibrary.BOOKS })
+        val chapters = seen.getValue("ch|${a.id}")
+        assertEquals(5, chapters.size)
+        assertEquals(50_000L.let { bg { app.core.bookPage(a.id) }.chapters[2].startMs.toLong() }, bg { runBlocking { library.resolvePlay(chapters[3]) } }!!.atMs)
+        val cover = seen.getValue(AutoLibrary.BOOKS).first { it.mediaId == "bk|${a.id}" }.mediaMetadata.artworkUri!!
+        assertTrue("no cover", bg { picture(cover) }.width in 1..400)
+        fun said(q: String) = bg { runBlocking { library.resolvePlay(MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(q).build()).build()) } }
+        assertEquals(a.id, said(a.title)!!.book); assertEquals(a.id, said("the audiobook The Long")!!.book)
+
+        // Played from the car: a chapter, and the two buttons.
+        val s = service(); val b = browser()
+        b.setMediaItem(MediaItem.Builder().setMediaId(chapters[2].mediaId).build()); b.prepare(); b.play()
+        val from = bg { app.core.bookPage(a.id) }.chapters[1].startMs.toLong()
+        wait(8_000) { b.isPlaying && b.currentPosition > from + 200 }
+        assertTrue("chapter at ${b.currentPosition}, ${app.errors.value}", b.isPlaying && b.currentPosition in from..from + 6_000)
+        wait(3_000) { b.mediaButtonPreferences.size == 2 }
+        assertEquals(listOf(CommandButton.ICON_SKIP_BACK_10, CommandButton.ICON_SKIP_FORWARD_30), b.mediaButtonPreferences.map { it.icon })
+        val was = b.currentPosition
+        b.mediaButtonPreferences[0].let { ask(b.sendCustomCommand(it.sessionCommand!!, Bundle.EMPTY)) }
+        wait(4_000) { b.currentPosition < was - 6_000 }
+        assertTrue("back: $was, ${b.currentPosition}", b.currentPosition in was - 11_000..was - 5_000)
+        assertTrue("the wheel's keys", b.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT) && b.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
+        b.release(); s.destroy()
+    }
+
+    private fun picture(u: Uri): Bitmap = app.contentResolver.openFileDescriptor(u, "r")!!.use { BitmapFactory.decodeFileDescriptor(it.fileDescriptor) }
+
+    @Test fun coversOpenOnlyWithASignature() {
+        val cover = songs()[0].coverUrl!!
+        Robolectric.setupContentProvider(Covers::class.java, "${app.packageName}.covers")
+        val u = Covers.uri(app, cover)!!
+        assertEquals(400, bg { picture(u) }.width)
+        assertEquals("from the phone the second time", 1, File(app.cacheDir, "car-covers").list()!!.size)
+        fun refused(x: Uri) = bg { try { app.contentResolver.openFileDescriptor(x, "r")!!.close(); false } catch (_: FileNotFoundException) { true } }
+        val other = Covers.uri(app, "https://example.com/a.jpg")!!
+        assertTrue("another address with a foreign signature", refused(u.buildUpon().path("/${u.pathSegments[0]}/${other.pathSegments[1]}").build()))
+        assertTrue(refused(u.buildUpon().path("/${u.pathSegments[1]}").build()))
+        assertTrue(Covers.uri(app, "http://192.168.1.1/x") == null && Covers.uri(app, "file:///data/x") == null)
+    }
+
+    @Test fun onlyTheChosenSongBegins() {
+        val songs = songs()
+        // What was in the queue the last time.
+        bg { app.core.playTracks(songs.take(2), 0u, PlaybackCtx.Collection("local")); app.refreshQueue() }
+        val s = service(); val player = s.get().session().player
+        val began = ArrayList<String>()
+        player.addListener(object : Player.Listener { override fun onIsPlayingChanged(on: Boolean) { if (on) began += player.mediaMetadata.title.toString() } })
+        // Just as Media3 does it for a car: all three at once.
+        fun tap(id: String) { player.setMediaItems(mutableListOf(MediaItem.Builder().setMediaId(id).build()), 0, 0); if (player.playbackState == Player.STATE_IDLE) player.prepare() else if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition(); player.play() }
+        fun plays(what: String, title: String, more: () -> Boolean = { true }) {
+            var ok = false
+            val ms = wait(8_000) { (player.isPlaying && player.mediaMetadata.title.toString() == title && player.currentPosition > 200 && more()).also { ok = it } }
+            println("play car $what: ${ms}ms, ${player.mediaMetadata.title}, began $began, message ${app.errors.value}")
+            assertTrue("$what: ${player.mediaMetadata.title}, ${app.errors.value}", ok)
+        }
+        val own = AutoLibrary.OWN_SONGS
+        tap("t|$own|${songs[2].id}")
+        plays("cold, with an old queue", "Song 3"); assertEquals(listOf("Song 3"), began)
+        player.pause(); wait(300) { false }; began.clear()
+        tap("t|$own|${songs[3].id}")
+        plays("while another one is paused", "Song 4"); assertEquals(listOf("Song 4"), began)
+        player.pause(); wait(300) { false }; began.clear()
+        tap("t|$own|${songs[0].id}"); tap("t|$own|${songs[1].id}")
+        plays("two taps", "Song 2"); assertEquals(listOf("Song 2"), began)
+        // Nothing there: the car is told, and what played goes on.
+        tap("t|$own|local:none"); wait(500) { false }
+        assertEquals("Nothing found to play.", app.errors.value); plays("goes on after a wrong one", "Song 2")
+        // The next song stands behind this one in the car's queue; a tap on it has to reach the core.
+        player.seekTo(player.duration - 9_000); wait(6_000) { player.mediaItemCount > 1 }
+        assertTrue("no next song", player.mediaItemCount > 1)
+        val next = player.getMediaItemAt(player.currentMediaItemIndex + 1).mediaMetadata.title.toString()
+        player.seekToDefaultPosition(player.currentMediaItemIndex + 1)
+        plays("a line of the queue", next) { bg { app.core.queueView() }.current()?.title == next }
+        s.destroy()
+    }
+
+    @Test fun likeShuffleAndRepeatOnTheCarsScreen() {
+        val songs = songs()
+        val s = service(); val b = browser()
+        val menu = ask(b.getChildren(AutoLibrary.OWN_SONGS, 0, Int.MAX_VALUE, null))
+        assertEquals(LibraryResult.RESULT_SUCCESS, menu.resultCode); assertEquals(5, menu.value!!.size)
+        b.setMediaItem(MediaItem.Builder().setMediaId(menu.value!![1].mediaId).build()); b.prepare(); b.play()
+        wait(8_000) { b.isPlaying && b.mediaButtonPreferences.size == 3 }
+        assertTrue(b.isPlaying)
+        fun icons() = b.mediaButtonPreferences.map { it.icon }
+        fun press(i: Int, until: () -> Boolean) { ask(b.sendCustomCommand(b.mediaButtonPreferences[i].sessionCommand!!, Bundle.EMPTY)); wait(4_000, until); println("play car button $i: ${b.mediaButtonPreferences.map { it.displayName }}"); assertTrue("button $i: ${b.mediaButtonPreferences.map { it.displayName }}", until()) }
+        assertEquals(listOf(CommandButton.ICON_HEART_UNFILLED, CommandButton.ICON_SHUFFLE_OFF, CommandButton.ICON_REPEAT_OFF), icons())
+        val now = bg { app.core.queueView() }.current()!!
+        press(0) { icons()[0] == CommandButton.ICON_HEART_FILLED && bg { app.core.localLiked() }.any { it.id == now.id } }
+        press(1) { icons()[1] == CommandButton.ICON_SHUFFLE_ON && bg { app.core.queueView() }.shuffle }
+        press(2) { icons()[2] == CommandButton.ICON_REPEAT_ALL }
+        press(2) { icons()[2] == CommandButton.ICON_REPEAT_ONE && bg { app.core.queueView() }.repeat == RepeatKind.ONE }
+        press(2) { icons()[2] == CommandButton.ICON_REPEAT_OFF }
+        press(0) { icons()[0] == CommandButton.ICON_HEART_UNFILLED && bg { app.core.localLiked() }.isEmpty() }
+        // On the phone, seen in the car; and the other way round.
+        val vm = MainViewModel(app); wait(8_000) { vm.playback.state.value.connected && vm.localTracks.value.isNotEmpty() }
+        vm.toggleLike(now); wait(4_000) { icons()[0] == CommandButton.ICON_HEART_FILLED }; assertEquals(CommandButton.ICON_HEART_FILLED, icons()[0])
+        press(0) { now.id !in vm.likedIds.value }
+        assertTrue("still plays", b.isPlaying)
+        b.release(); s.destroy()
+    }
+
+    /** With an account: the menus, and what is said aloud. */
+    @Test fun aRealLibraryInTheCar() {
+        assumeTrue(System.getenv("MUSIC_TEST_DATA") != null)
+        // The PC has no ImageDecoder.
+        coil3.SingletonImageLoader.setUnsafe(app.newImageLoader(app).newBuilder().imageDecoderEnabled(false).build())
+        Robolectric.setupContentProvider(Covers::class.java, "${app.packageName}.covers")
+        val s = service(); val b = browser()
+        assertNotNull(ask(b.getLibraryRoot(null)).value)
+        bg { app.core.validateSession(); app.core.home(false) }
+        for (p in listOf(AutoLibrary.HOME, AutoLibrary.LIBRARY)) {
+            ask(b.getChildren(p, 0, Int.MAX_VALUE, null)); wait(20_000) { bg { app.core.playlistsCached() }.isNotEmpty() }
+            val l = ask(b.getChildren(p, 0, Int.MAX_VALUE, null)).value!!
+            println("play car $p: ${l.groupBy { it.mediaMetadata.extras?.getString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE) }.map { "${it.key} ${it.value.size}" }}")
+            assertTrue(p, l.size > 3)
+            l.first { it.mediaMetadata.artworkUri?.scheme == "content" }.let { m -> val w = bg { picture(m.mediaMetadata.artworkUri!!) }.width; println("play car cover from the web $w"); assertTrue(w in 100..400) }
+        }
+        for (q in listOf("tame impala", "lost in yesterday")) {
+            val t = System.currentTimeMillis(); val before = b.currentMediaItem?.mediaId
+            b.setMediaItem(MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(q).build()).build()); b.prepare(); b.play()
+            wait(20_000) { b.isPlaying && b.currentMediaItem?.mediaId.let { it != before && !it.isNullOrEmpty() } && b.currentPosition > 100 }
+            println("play car says \"$q\": ${System.currentTimeMillis() - t} ms, ${b.mediaMetadata.title} by ${b.mediaMetadata.artist}, message ${app.errors.value}")
+            assertTrue(b.isPlaying && b.mediaMetadata.artist.toString().contains("Tame Impala"))
+            wait(1_500) { false }
+        }
+        b.release(); s.destroy()
+    }
+}

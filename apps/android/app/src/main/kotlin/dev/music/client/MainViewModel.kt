@@ -121,6 +121,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         playback.connect()
         app.warmUp()
+        viewModelScope.launch(Dispatchers.IO) { app.likesChanged.collect { runCatching { liked.value = app.core.likedCached(); localLiked.value = app.core.localLiked() } } }
         io {
             // The core opens here, off the main thread; the restored session stays paused (no autoplay).
             auth.value = app.core.authStatus()
@@ -450,6 +451,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val want = t.id !in likedIds.value
         app.core.setLiked(t, want)
         if (isLocal(t.id)) localLiked.value = app.core.localLiked() else liked.value = app.core.likedCached()
+        app.likesChanged.tryEmit(Unit)
     }
     fun createPlaylist(title: String, first: Track? = null) = io {
         if (title.isBlank()) return@io

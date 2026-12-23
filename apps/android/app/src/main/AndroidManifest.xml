@@ -31,6 +31,10 @@
         android:theme="@style/Theme.Music"
         android:supportsRtl="true">
 
+        <!-- Without this entry Android Auto does not list the app at all. -->
+        <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
+        <meta-data android:name="androidx.car.app.TintableAttributionIcon" android:resource="@drawable/car_note" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -39,6 +43,11 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- "Play … on Music", spoken to the phone. -->
+            <intent-filter>
+                <action android:name="android.media.action.MEDIA_PLAY_FROM_SEARCH" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <!-- Share sheet: "Share" from YouTube / YouTube Music hands us text containing a link. -->
             <intent-filter>
@@ -79,6 +88,12 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- Covers for the car's lists. Open to other apps, but it answers only to addresses this app has signed. -->
+        <provider
+            android:name=".Covers"
+            android:authorities="${applicationId}.covers"
+            android:exported="true" />
 
         <service
             android:name=".BookDownloads"

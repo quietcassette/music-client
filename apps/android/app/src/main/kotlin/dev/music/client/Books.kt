@@ -100,7 +100,7 @@ fun bookOf(track: String?): Pair<String, Int>? {
 fun span(ms: Long): String { val m = ms / 60_000; return if (m >= 60) "${m / 60} h ${m % 60} min" else if (m > 0) "$m min" else "under a minute" }
 
 /** Letters as they are typed: without accents, dots and apostrophes. */
-private fun plain(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("[\\u0300-\\u036f.'’]"), "").lowercase()
+internal fun plain(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("[\\u0300-\\u036f.'’]"), "").lowercase()
 fun Book.has(words: String): Boolean { val all = plain("$title $author $series $narrator"); return plain(words).split(' ').all { it in all } }
 
 enum class Which(val label: String) { All("All"), Begun("In progress"), Here("On this phone"), Finished("Finished") }

@@ -22,6 +22,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.music_android.AdvanceResult
@@ -46,6 +48,8 @@ class PlaybackCoordinator(
     private val app: MusicApp,
     private val player: ExoPlayer,
     private val scope: CoroutineScope,
+    /** Says on a car's screen what went wrong; the phone's own screen has it already. */
+    private val tell: (String) -> Unit = {},
     private val stopService: () -> Unit,
 ) : Player.Listener {
 
@@ -62,6 +66,9 @@ class PlaybackCoordinator(
     private var waits = 0
     private var recordedKey: Pair<ULong, ULong>? = null
     private var preparing: Job? = null
+    /** A song on its way into the player. */
+    private var starting: Job? = null
+    private val queueing = Mutex()
     /** Telling the core that the player went on to the next song by itself. */
     private var moving: Job? = null
 
@@ -92,14 +99,14 @@ class PlaybackCoordinator(
         waits = 0
         cancelNetworkWait()
         clearAppended()
-        scope.launch {
+        starting = scope.launch {
             val r = withContext(Dispatchers.IO) {
                 core.setNetwork(app.networkKind())
                 runCatching { core.startEntry(entry, paused) }
             }
             if (my != epoch) return@launch
             val res = r.getOrElse {
-                app.postError(it.message ?: "playback failed")
+                say(it.message ?: "playback failed")
                 return@launch
             }
             when (res) {
@@ -109,6 +116,14 @@ class PlaybackCoordinator(
             app.refreshQueueBg()
         }
     }
+
+    private fun say(message: String) { app.postError(message); tell(message) }
+
+    /** Something else was chosen: a song that is still on its way does not begin any more. */
+    fun dropStart() { if (starting?.isActive == true) { epoch++; starting?.cancel() } }
+
+    /** A line of the queue on a car's screen. */
+    fun goTo(entry: ULong) { scope.launch { if (withContext(Dispatchers.IO) { core.selectEntry(entry) }) startEntry(entry) } }
 
     /** On (or back) by so much in a book; the end of one of its files is no border. */
     private fun skip(book: StreamSource, by: Long) {
@@ -199,11 +214,16 @@ class PlaybackCoordinator(
     }
 
     /** Resumption path: the session loads [source] itself; the coordinator only tracks it. */
-    fun adoptForResumption(source: StreamSource) {
+    suspend fun adoptForResumption(source: StreamSource, track: uniffi.music_android.Track?) {
+        if (track != null) withContext(Dispatchers.IO) { fetchCover(track) }
         epoch++
         current = source
         appended = null
         prefetchRequested = false
+        waits = 0
+        voice(isBook(source.trackId))
+        app.refreshQueueBg()
+        follow()
     }
 
     fun stopPlayback() {
@@ -225,22 +245,17 @@ class PlaybackCoordinator(
         app.launchBg { runCatching { app.core.saveSession(pos.toULong()) }; PlacesJob.plan(app) }
     }
 
-    /** Android Auto / voice / external controller asked to play something: put it in the shared core queue and start it. */
-    fun play(req: PlayRequest) {
-        scope.launch {
-            if (req.book != null) {
-                val s = withContext(Dispatchers.IO) { runCatching { core.bookPlay(req.book, null) }.getOrNull() } ?: return@launch app.postError("Your book server can’t be reached.")
-                app.refreshQueueBg()
-                return@launch startEntry(s.entryId, s.startMs.toLong())
+    /** Android Auto / voice / external controller asked to play something: put it in the shared core queue and start it. Returns when it is loaded. */
+    suspend fun play(req: PlayRequest) {
+        val (entry, at) = queueing.withLock {
+            withContext(Dispatchers.IO) {
+                if (req.book != null) runCatching { core.bookPlay(req.book, req.atMs?.toULong()) }.getOrNull()?.let { it.entryId to it.startMs.toLong() }
+                else runCatching { core.playTracks(req.tracks, req.index.toUInt(), req.ctx)?.also { if (req.shuffle) core.setShuffle(true) } }.getOrNull()?.let { it to 0L }
             }
-            val entry = withContext(Dispatchers.IO) {
-                val e = core.playTracks(req.tracks, req.index.toUInt(), req.ctx)
-                if (e != null && req.shuffle) core.setShuffle(true)
-                e
-            } ?: return@launch
-            app.refreshQueueBg()
-            startEntry(entry)
-        }
+        } ?: return say(if (req.book != null) "Your book server can’t be reached." else "This can’t be played.")
+        app.refreshQueueBg()
+        startEntry(entry, at)
+        starting?.join()
     }
 
     fun release() {
@@ -421,7 +436,8 @@ class PlaybackCoordinator(
     }
 
     override fun onPlaybackStateChanged(state: Int) {
-        if (state != Player.STATE_ENDED) return
+        // A player without a song also counts as "at the end" once it is told to get ready.
+        if (state != Player.STATE_ENDED || current == null) return
         val my = ++epoch
         scope.launch {
             val a = withContext(Dispatchers.IO) { core.onTrackEnded() }
@@ -494,14 +510,14 @@ class PlaybackCoordinator(
         scope.launch {
             val action = withContext(Dispatchers.IO) {
                 runCatching { core.reportFailure(entry, gen, pos.coerceAtLeast(0).toULong(), kind, client, itag) }
-            }.getOrElse { app.postError(it.message ?: "playback failed"); return@launch }
+            }.getOrElse { say(it.message ?: "playback failed"); return@launch }
             if (my != epoch) return@launch
             when (action) {
                 is RecoveryAction.Reload -> load(action.source, action.seekMs.toLong(), action.resume)
                 is RecoveryAction.Ignore -> {}
                 is RecoveryAction.WaitForConnectivity -> {
                     if (++waits > MAX_CONNECTIVITY_WAITS) {
-                        app.postError("No connection. Press play to try again.")
+                        say("No connection. Press play to try again.")
                         stopPlayback()
                     } else {
                         // Core answers Network/Timeout with "wait" without resolving. When the network is back, report a
@@ -513,7 +529,7 @@ class PlaybackCoordinator(
                     is AdvanceResult.Play -> startEntry(a.entryId)
                     else -> stopPlayback()
                 }
-                is RecoveryAction.Stop -> { app.postError("Playback failed: ${action.reason}"); stopPlayback() }
+                is RecoveryAction.Stop -> { say("Playback failed: ${action.reason}"); stopPlayback() }
             }
             app.refreshQueueBg()
         }

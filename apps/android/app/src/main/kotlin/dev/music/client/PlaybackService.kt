@@ -10,7 +10,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.datasource.DataSource
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
@@ -19,17 +21,28 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.music_android.AuthStatus
+import uniffi.music_android.QueueView
+import uniffi.music_android.RepeatKind
 import uniffi.music_android.StartResult
 
 /**
@@ -37,6 +50,7 @@ import uniffi.music_android.StartResult
  * MediaLibrarySession. Phone UI, notification, Bluetooth, headset and (Milestone 7) Android Auto all
  * talk to this session. Next/Previous are routed to the Rust queue, never to the player's timeline.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @UnstableApi
 class PlaybackService : MediaLibraryService() {
 
@@ -44,6 +58,8 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var session: MediaLibrarySession
     private lateinit var coordinator: PlaybackCoordinator
     private lateinit var library: AutoLibrary
+    internal lateinit var callback: MediaLibrarySession.Callback
+        private set
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
@@ -68,14 +84,96 @@ class PlaybackService : MediaLibraryService() {
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(15_000, 50_000, 400, 1_500).build())
             .build()
 
-        coordinator = PlaybackCoordinator(this, app, player, scope) { pauseAllPlayersAndStopSelf() }
+        coordinator = PlaybackCoordinator(this, app, player, scope, ::tellCar) { pauseAllPlayersAndStopSelf() }
 
         val activity = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaLibrarySession.Builder(this, CorePlayer(player), LibraryCallback(app))
+        callback = LibraryCallback(app)
+        session = MediaLibrarySession.Builder(this, CorePlayer(player), callback)
             .setSessionActivity(activity)
             .build()
+        showButtons(app)
+    }
+
+    /** What went wrong, for the screen of a car or a watch. */
+    private fun tellCar(message: String) { if (::session.isInitialized) session.sendError(SessionError(SessionError.ERROR_UNKNOWN, message)) }
+
+    // ---- buttons beside play and pause (car, notification) ---------------------------------------------------
+
+    /** What the buttons show. `liked` is null when the song cannot be liked. */
+    private data class Look(val book: Boolean, val liked: Boolean?, val shuffle: Boolean, val repeat: RepeatKind)
+    private var look: Look? = null
+    /** Shown at once, while YouTube Music is still being told. */
+    private val wanted = MutableStateFlow<Pair<String, Boolean>?>(null)
+
+    private fun showButtons(app: MusicApp) {
+        scope.launch {
+            combine(app.queue, app.likesChanged.onStart { emit(Unit) }, wanted) { q, _, w -> q to w }.mapLatest { (q, w) -> withContext(Dispatchers.IO) { lookOf(app, q, w) } }.distinctUntilChanged().collect {
+                look = it
+                session.setMediaButtonPreferences(buttons(it))
+            }
+        }
+    }
+    private fun lookOf(app: MusicApp, q: QueueView?, w: Pair<String, Boolean>?): Look? {
+        val t = q?.current() ?: return null
+        if (isBook(t.id)) return Look(true, null, false, RepeatKind.OFF)
+        val liked = runCatching {
+            when {
+                w?.first == t.id -> w.second
+                isLocal(t.id) -> app.core.localLiked().any { it.id == t.id }
+                app.core.authStatus() in SIGNED_IN -> app.core.likedCached().any { it.id == t.id }
+                else -> null
+            }
+        }.getOrNull()
+        return Look(false, liked, q.shuffle, q.repeat)
+    }
+    private fun buttons(l: Look?): List<CommandButton> {
+        fun button(icon: Int, name: String, what: String, slot: Int) = CommandButton.Builder(icon).setDisplayName(name).setSessionCommand(SessionCommand(what, Bundle.EMPTY)).setSlots(slot, CommandButton.SLOT_OVERFLOW).build()
+        return when {
+            l == null -> emptyList()
+            // Previous and Next do the same in a book, so the keys on the steering wheel work too; these say so.
+            l.book -> listOf(
+                button(CommandButton.ICON_SKIP_BACK_10, "Back 10 seconds", ACTION_BACK, CommandButton.SLOT_BACK_SECONDARY),
+                button(CommandButton.ICON_SKIP_FORWARD_30, "On 30 seconds", ACTION_ON, CommandButton.SLOT_FORWARD_SECONDARY),
+            )
+            else -> listOfNotNull(
+                l.liked?.let { button(if (it) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED, if (it) "Remove from liked songs" else "Like", ACTION_LIKE, CommandButton.SLOT_BACK_SECONDARY) },
+                button(if (l.shuffle) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF, if (l.shuffle) "Shuffle is on" else "Shuffle is off", ACTION_SHUFFLE, CommandButton.SLOT_FORWARD_SECONDARY),
+                when (l.repeat) {
+                    RepeatKind.OFF -> button(CommandButton.ICON_REPEAT_OFF, "Repeat is off", ACTION_REPEAT, CommandButton.SLOT_OVERFLOW)
+                    RepeatKind.ALL -> button(CommandButton.ICON_REPEAT_ALL, "Repeat all", ACTION_REPEAT, CommandButton.SLOT_OVERFLOW)
+                    RepeatKind.ONE -> button(CommandButton.ICON_REPEAT_ONE, "Repeat this song", ACTION_REPEAT, CommandButton.SLOT_OVERFLOW)
+                },
+            )
+        }
+    }
+
+    private fun pressed(what: String) {
+        val app = application as MusicApp
+        val now = app.queue.value ?: return
+        val track = now.current() ?: return
+        val l = look ?: return
+        when (what) {
+            ACTION_BACK -> if (l.book) coordinator.previous()
+            ACTION_ON -> if (l.book) coordinator.next()
+            ACTION_LIKE -> l.liked?.let { was ->
+                wanted.value = track.id to !was
+                scope.launch {
+                    val done = withContext(Dispatchers.IO) { runCatching { app.core.setLiked(track, !was) }.isSuccess }
+                    if (!done) { app.postError("This could not be saved."); tellCar("This could not be saved.") }
+                    app.likesChanged.emit(Unit)
+                    wanted.compareAndSet(track.id to !was, null)
+                }
+            }
+            ACTION_SHUFFLE, ACTION_REPEAT -> if (!l.book) scope.launch {
+                withContext(Dispatchers.IO) {
+                    if (what == ACTION_SHUFFLE) app.core.setShuffle(!l.shuffle)
+                    else app.core.setRepeat(when (l.repeat) { RepeatKind.OFF -> RepeatKind.ALL; RepeatKind.ALL -> RepeatKind.ONE; RepeatKind.ONE -> RepeatKind.OFF })
+                }
+                coordinator.onQueueChanged()
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession = session
@@ -97,6 +195,9 @@ class PlaybackService : MediaLibraryService() {
         scope.cancel()
         super.onDestroy()
     }
+
+    /** Finding and starting what a car, a voice or another device asked for. */
+    private var asked: Job? = null
 
     /** Next/Previous (buttons, notification, headset, Auto) go to the core queue, not the timeline. */
     private inner class CorePlayer(p: Player) : ForwardingPlayer(p) {
@@ -127,14 +228,30 @@ class PlaybackService : MediaLibraryService() {
         // External controllers (Android Auto, voice, Bluetooth, Assistant) hand us items that only carry a media id or a
         // search query. They never reach the ExoPlayer timeline: the core builds the queue and resolves a fresh stream.
         // Items WITH a uri come from our own `onPlaybackResumption` and load normally.
+        // The newest request wins.
         private fun intercept(items: List<MediaItem>, startIndex: Int = 0): Boolean {
             if (items.isEmpty() || items.all { it.localConfiguration != null }) return false
             val item = items.getOrNull(startIndex) ?: items.first()
-            scope.launch {
-                val req = library.resolvePlay(item)
-                if (req != null) coordinator.play(req) else app.postError("Nothing found to play.")
+            asked?.cancel()
+            coordinator.dropStart()
+            asked = scope.launch {
+                val req = runCatching { library.resolvePlay(item) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+                if (req != null) coordinator.play(req) else { app.postError("Nothing found to play."); tellCar("Nothing found to play.") }
             }
             return true
+        }
+        // Whoever asks for a song also says "get ready" and "play" at once. The player does not have the song yet and would go on with
+        // the one before; the coordinator starts the new one by itself.
+        private val waiting get() = asked?.isActive == true
+        override fun prepare() { if (!waiting) super.prepare() }
+        override fun play() { if (!waiting) super.play() }
+        override fun setPlayWhenReady(playWhenReady: Boolean) { if (!waiting || !playWhenReady) super.setPlayWhenReady(playWhenReady) }
+        override fun seekToDefaultPosition() { if (!waiting) super.seekToDefaultPosition() }
+        // A line of the queue: the core has to know which song plays.
+        override fun seekToDefaultPosition(mediaItemIndex: Int) = seekTo(mediaItemIndex, 0)
+        override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+            val entry = if (mediaItemIndex in 0 until mediaItemCount && mediaItemIndex != currentMediaItemIndex) getMediaItemAt(mediaItemIndex).mediaId.toULongOrNull() else null
+            if (entry != null) coordinator.goTo(entry) else super.seekTo(mediaItemIndex, positionMs)
         }
         override fun setMediaItems(mediaItems: MutableList<MediaItem>, resetPosition: Boolean) {
             if (!intercept(mediaItems)) super.setMediaItems(mediaItems, resetPosition)
@@ -164,6 +281,7 @@ class PlaybackService : MediaLibraryService() {
             // need them; any other app can press play and pause, as with every player.
             val browses = own || controller.isTrusted || controller.packageName in BROWSERS || session.isAutoCompanionController(controller) || session.isAutomotiveController(controller)
             val cmds = (if (browses) MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS else MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS).buildUpon().apply {
+                if (browses) for (a in BUTTONS) add(SessionCommand(a, Bundle.EMPTY))
                 if (own) { add(CMD_START_ENTRY); add(CMD_QUEUE_CHANGED); add(CMD_STOP_PLAYBACK); add(CMD_VIDEO) }
             }.build()
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session).setAvailableSessionCommands(cmds).build()
@@ -178,14 +296,23 @@ class PlaybackService : MediaLibraryService() {
                 MediaItem.Builder().setMediaId(AutoLibrary.RECENT)
                     .setMediaMetadata(MediaMetadata.Builder().setTitle("Recent").setIsBrowsable(true).setIsPlayable(false).build()).build()
             } else library.rootItem()
-            return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+            // A car is about to be used: have the account and the first song's link ready.
+            app.launchBg { runCatching { if (app.core.authStatus() == AuthStatus.VALIDATING) app.core.validateSession(); app.core.warmUp() } }
+            // Songs in lines, everything with a cover that opens in a grid.
+            val style = Bundle().apply {
+                putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+                putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
+            }
+            return Futures.immediateFuture(LibraryResult.ofItem(root, LibraryParams.Builder().setRecent(params?.isRecent == true).setExtras(style).build()))
         }
 
         override fun onGetChildren(
             session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
+            if (parentId == AutoLibrary.HOME && library.nothingYet()) return@future LibraryResult.ofError(SessionError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED, "Open Music on your phone and sign in."))
             val all = library.children(parentId)
+            scope.launch { if (library.refresh(parentId)) session.notifyChildrenChanged(parentId, Int.MAX_VALUE, params) }
             val from = (page.toLong() * pageSize).coerceAtMost(all.size.toLong()).toInt()
             val to = (from.toLong() + pageSize).coerceAtMost(all.size.toLong()).toInt()
             LibraryResult.ofItemList(ImmutableList.copyOf(all.subList(from, to)), params)
@@ -206,7 +333,7 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<LibraryResult<Void>> {
             // Answer at once, then notify when the (local-first, time-bounded) search is done.
             scope.launch {
-                val n = library.searchTracks(query).size
+                val n = library.searchItems(query).size
                 session.notifySearchResultChanged(browser, query, n, params)
             }
             return Futures.immediateFuture(LibraryResult.ofVoid())
@@ -230,8 +357,14 @@ class PlaybackService : MediaLibraryService() {
         override fun onCustomCommand(
             session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle,
         ): ListenableFuture<SessionResult> {
-            if (controller.packageName == packageName) when (customCommand.customAction) {
-                ACTION_START_ENTRY -> coordinator.startEntry(args.getLong(ARG_ENTRY).toULong(), args.getLong(ARG_START_MS, 0), args.getBoolean(ARG_PAUSED, false))
+            // Media3 lets through only what `onConnect` has given to this controller.
+            if (customCommand.customAction in BUTTONS) pressed(customCommand.customAction)
+            else if (controller.packageName != packageName) return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+            else when (customCommand.customAction) {
+                ACTION_START_ENTRY -> {
+                    asked?.cancel()
+                    coordinator.startEntry(args.getLong(ARG_ENTRY).toULong(), args.getLong(ARG_START_MS, 0), args.getBoolean(ARG_PAUSED, false))
+                }
                 ACTION_QUEUE_CHANGED -> coordinator.onQueueChanged()
                 ACTION_STOP -> coordinator.stopPlayback()
                 ACTION_VIDEO -> args.getString(ARG_VIDEO)?.let { coordinator.openVideo(it) } ?: coordinator.closeVideo()
@@ -250,17 +383,18 @@ class PlaybackService : MediaLibraryService() {
             val core = withContext(Dispatchers.IO) { app.core } // opens the core off the main thread if not warm yet
             val view = withContext(Dispatchers.IO) { core.queueView() }
             val entry = view.currentEntry ?: throw IllegalStateException("nothing to resume")
+            val at = if (view.ended) 0L else view.positionMs.toLong()
             val track = view.items.firstOrNull { it.entryId == entry }?.track
             if (!isForPlayback) {
                 return@future MediaSession.MediaItemsWithStartPosition(
-                    ImmutableList.of(coordinator.metadataOnlyItem(entry, track)), 0, view.positionMs.toLong(),
+                    ImmutableList.of(coordinator.metadataOnlyItem(entry, track)), 0, at,
                 )
             }
-            val start = withContext(Dispatchers.IO) { core.startEntry(entry, false) }
-            val src = (start as? StartResult.Source)?.source ?: throw IllegalStateException("cannot resolve")
-            coordinator.adoptForResumption(src)
+            val start = withContext(Dispatchers.IO) { core.setNetwork(app.networkKind()); runCatching { core.startEntry(entry, false) }.getOrNull() }
+            val src = (start as? StartResult.Source)?.source ?: run { tellCar("This can’t be played right now."); throw IllegalStateException("cannot resolve") }
+            coordinator.adoptForResumption(src, track)
             MediaSession.MediaItemsWithStartPosition(
-                ImmutableList.of(coordinator.itemFor(src, track)), 0, view.positionMs.toLong(),
+                ImmutableList.of(coordinator.itemFor(src, track)), 0, at,
             )
         }
     }
@@ -275,6 +409,13 @@ class PlaybackService : MediaLibraryService() {
         const val ACTION_QUEUE_CHANGED = "dev.music.QUEUE_CHANGED"
         const val ACTION_STOP = "dev.music.STOP"
         const val ACTION_VIDEO = "dev.music.VIDEO"
+        const val ACTION_LIKE = "dev.music.LIKE"
+        const val ACTION_SHUFFLE = "dev.music.SHUFFLE"
+        const val ACTION_REPEAT = "dev.music.REPEAT"
+        const val ACTION_BACK = "dev.music.BACK"
+        const val ACTION_ON = "dev.music.ON"
+        private val BUTTONS = listOf(ACTION_LIKE, ACTION_SHUFFLE, ACTION_REPEAT, ACTION_BACK, ACTION_ON)
+        private val SIGNED_IN = listOf(AuthStatus.AUTHENTICATED, AuthStatus.VALIDATING, AuthStatus.TEMPORARILY_UNAVAILABLE)
         const val ARG_VIDEO = "video"
         const val ARG_ENTRY = "entry"
         const val ARG_START_MS = "startMs"

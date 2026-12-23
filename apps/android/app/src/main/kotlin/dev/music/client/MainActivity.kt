@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
     private fun handleIntent(i: Intent?) {
         when (i?.action) {
             Intent.ACTION_SEND -> i.getStringExtra(Intent.EXTRA_TEXT)?.let { vm.openSharedText(it) }
+            android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> vm.playback.playSpoken(i.getStringExtra(android.app.SearchManager.QUERY).orEmpty(), i.extras)
             Intent.ACTION_VIEW -> i.dataString?.let { vm.openLink(it) }
         }
         // A handled intent must not replay after rotation or recreation.
