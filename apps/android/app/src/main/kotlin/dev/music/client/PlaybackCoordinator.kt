@@ -249,7 +249,8 @@ class PlaybackCoordinator(
     suspend fun play(req: PlayRequest) {
         val (entry, at) = queueing.withLock {
             withContext(Dispatchers.IO) {
-                if (req.book != null) runCatching { core.bookPlay(req.book, req.atMs?.toULong()) }.getOrNull()?.let { it.entryId to it.startMs.toLong() }
+                if (req.entry != null) req.entry.takeIf { core.selectEntry(it) }?.let { it to 0L }
+                else if (req.book != null) runCatching { core.bookPlay(req.book, req.atMs?.toULong()) }.getOrNull()?.let { it.entryId to it.startMs.toLong() }
                 else runCatching { core.playTracks(req.tracks, req.index.toUInt(), req.ctx)?.also { if (req.shuffle) core.setShuffle(true) } }.getOrNull()?.let { it to 0L }
             }
         } ?: return say(if (req.book != null) "Your book server can’t be reached." else "This can’t be played.")
@@ -455,6 +456,8 @@ class PlaybackCoordinator(
             if (to != null && current?.entryId == book.entryId) jump(to)
         }
         scope.launch(Dispatchers.IO) { core.setPlaying(playWhenReady, pos.toULong()) }
+        // A song that was loaded paused gets its followers when it begins.
+        if (playWhenReady && current != null) follow()
         if (!playWhenReady && isBook(current?.trackId)) app.launchBg { delay(6_000); PlacesJob.plan(app) }
         pauseCleanup?.cancel()
         if (!playWhenReady && player.playbackState != Player.STATE_IDLE) {

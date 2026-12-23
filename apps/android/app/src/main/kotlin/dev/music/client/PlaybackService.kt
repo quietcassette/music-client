@@ -35,6 +35,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.guava.future
@@ -104,6 +105,7 @@ class PlaybackService : MediaLibraryService() {
     /** What the buttons show. `liked` is null when the song cannot be liked. */
     private data class Look(val book: Boolean, val liked: Boolean?, val shuffle: Boolean, val repeat: RepeatKind)
     private var look: Look? = null
+    private var upNext = false
     /** Shown at once, while YouTube Music is still being told. */
     private val wanted = MutableStateFlow<Pair<String, Boolean>?>(null)
 
@@ -112,6 +114,14 @@ class PlaybackService : MediaLibraryService() {
             combine(app.queue, app.likesChanged.onStart { emit(Unit) }, wanted) { q, _, w -> q to w }.mapLatest { (q, w) -> withContext(Dispatchers.IO) { lookOf(app, q, w) } }.distinctUntilChanged().collect {
                 look = it
                 session.setMediaButtonPreferences(buttons(it))
+            }
+        }
+        // "Up next" on the car's screen, and its place on Home, follow the queue.
+        scope.launch {
+            app.queue.map { q -> q?.items.orEmpty().map { it.entryId } to q?.currentEntry }.distinctUntilChanged().collect { (ids, now) ->
+                val left = if (now == null) 0 else ids.size - 1 - ids.indexOf(now)
+                session.notifyChildrenChanged(AutoLibrary.UP_NEXT, left, null)
+                if ((left > 0) != upNext) { upNext = left > 0; session.notifyChildrenChanged(AutoLibrary.HOME, Int.MAX_VALUE, null) }
             }
         }
     }

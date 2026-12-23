@@ -25,7 +25,7 @@ import uniffi.music_android.Playlist
 import uniffi.music_android.Track
 
 /** What a browse/search media item means for the shared Rust queue. */
-data class PlayRequest(val tracks: List<Track>, val index: Int, val ctx: PlaybackCtx, val shuffle: Boolean, val book: String? = null, val atMs: Long? = null)
+data class PlayRequest(val tracks: List<Track>, val index: Int, val ctx: PlaybackCtx, val shuffle: Boolean, val book: String? = null, val atMs: Long? = null, val entry: ULong? = null)
 
 /**
  * Browse tree and voice search for Android Auto and other MediaBrowser clients (REQUIREMENTS.md 24).
@@ -49,6 +49,7 @@ class AutoLibrary(private val app: MusicApp) {
         LIBRARY -> entry(LIBRARY, "Library", open = true, icon = R.drawable.car_library)
         BOOKS -> entry(BOOKS, "Audiobooks", open = true, icon = R.drawable.car_books, extras = Bundle().apply { putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM) })
         LOCAL -> entry(LOCAL, "Local files", open = true, icon = R.drawable.car_folder)
+        UP_NEXT -> symbol(UP_NEXT, "Up next", R.drawable.car_list)
         LIKED -> symbol(LIKED, "Liked Songs", R.drawable.car_heart)
         HISTORY -> symbol(HISTORY, "Recently played", R.drawable.car_recent)
         ALBUMS -> symbol(ALBUMS, "Albums", R.drawable.car_album)
@@ -71,6 +72,7 @@ class AutoLibrary(private val app: MusicApp) {
             parent == ROOT -> listOfNotNull(HOME, LIBRARY, BOOKS.takeIf { books().isNotEmpty() }, LOCAL.takeIf { core.localStatus().songs > 0u }).map { place(it)!! }
             parent == RECENT -> quickPicks().take(1).map { track(QUICK, it) }
             parent == HOME -> home()
+            parent == UP_NEXT -> upcoming().take(LONGEST_QUEUE).map { entry("$Q$SEP${it.entryId}", it.track.title, it.track.artistName, it.track.coverUrl, group = if (it.similar) "Similar songs" else "Your queue") }
             parent == LIBRARY -> listOfNotNull(LIKED.takeIf { core.likedCached().isNotEmpty() }, HISTORY.takeIf { history().isNotEmpty() }, ALBUMS.takeIf { core.savedAlbumsCached().isNotEmpty() }).map { place(it)!! } +
                 core.playlistsCached().map { playlist(it, "Playlists") }
             parent == ALBUMS -> core.savedAlbumsCached().map { album(it) }
@@ -116,7 +118,7 @@ class AutoLibrary(private val app: MusicApp) {
     private fun home(): List<MediaItem> {
         val h = core.homeCached()
         val picks = quickPicks()
-        return books().filter { it.begun() }.take(2).map { book(it, "Continue listening") } +
+        return listOfNotNull(place(UP_NEXT).takeIf { upcoming().isNotEmpty() }) + books().filter { it.begun() }.take(2).map { book(it, "Continue listening") } +
             (if (picks.isEmpty()) emptyList() else listOf(shuffleItem(QUICK, "Shuffle quick picks", "Quick picks")) + picks.take(SHORT).map { track(QUICK, it, "Quick picks") }) +
             h?.mixes.orEmpty().map { entry("$PL$SEP${it.id}", it.title, it.sub, it.coverUrl, open = true, group = "Mixed for you") } +
             h?.again.orEmpty().take(SHORT).map { track(AGAIN, it, "Listen again") } +
@@ -177,12 +179,14 @@ class AutoLibrary(private val app: MusicApp) {
             id in SONGS -> list(id)
             id.startsWith("$BK$SEP") -> bookAt(id.substringAfter(SEP))
             id.startsWith("$CP$SEP") -> bookAt(id.substringAfter(SEP).substringBeforeLast(SEP), id.substringAfterLast(SEP).toLongOrNull())
+            id.startsWith("$Q$SEP") -> id.substringAfter(SEP).toULongOrNull()?.let { PlayRequest(emptyList(), 0, PlaybackCtx.Standalone, false, entry = it) }
             id.startsWith("$SH$SEP") -> list(id.substringAfter(SEP), shuffle = true)
             id.startsWith("$T$SEP") -> {
                 val ctx = ctxIn(id)
                 val tracks = contextTracks(ctx)
                 val i = tracks.indexOfFirst { it.id == id.substringAfterLast(SEP) }
-                if (i < 0) null else PlayRequest(tracks, i, playbackCtx(ctx), false)
+                // A song of a mixed list plays by itself and similar ones follow, as on the phone; a list of the user's own goes on.
+                if (i < 0) null else if (ctx in SINGLES) one(tracks[i]) else PlayRequest(tracks, i, playbackCtx(ctx), false)
             }
             // A folder id (e.g. "play this playlist"): play it from the top.
             LISTS.any { id.startsWith("$it$SEP") } -> list(ctxOf(id))
@@ -190,6 +194,7 @@ class AutoLibrary(private val app: MusicApp) {
         }
     }
 
+    private fun one(t: Track) = PlayRequest(listOf(t), 0, PlaybackCtx.Standalone, false)
     private fun bookAt(id: String, ms: Long? = null) = PlayRequest(emptyList(), 0, PlaybackCtx.Standalone, false, id, ms)
     private suspend fun list(ctx: String, shuffle: Boolean = false): PlayRequest? =
         contextTracks(ctx).takeIf { it.isNotEmpty() }?.let { PlayRequest(it, if (shuffle) it.indices.random() else 0, playbackCtx(ctx), shuffle) }
@@ -204,7 +209,7 @@ class AutoLibrary(private val app: MusicApp) {
         val lists = core.playlistsCached().map { it.id to it.title } + core.localPlaylists().map { it.id to it.title } + core.homeCached()?.mixes.orEmpty().map { it.id to it.title }
         lists.firstOrNull { plain(it.second) in wanted }?.let { l -> list("$PL:${l.first}")?.let { return it } }
         // An own file with just this title does not wait for the network.
-        core.localSearch(query).tracks.filter { plain(it.title) == said }.takeIf { it.isNotEmpty() }?.let { return PlayRequest(it, 0, PlaybackCtx.Collection("local"), false) }
+        core.localSearch(query).tracks.filter { plain(it.title) == said }.firstOrNull()?.let { return one(it) }
         val f = find(query)
         val best = when (val t = f.top) {
             is Item.Person -> "$AR:${t.artist.id}"
@@ -212,7 +217,7 @@ class AutoLibrary(private val app: MusicApp) {
             is Item.List -> "$PL:${t.playlist.id}"
             else -> null
         }
-        return best?.let { list(it) } ?: f.tracks.takeIf { it.isNotEmpty() }?.let { PlayRequest(it, 0, PlaybackCtx.Standalone, false) }
+        return best?.let { list(it) } ?: f.tracks.firstOrNull()?.let(::one)
     }
 
     // ---- search (24.3) ----------------------------------------------------------------------------
@@ -254,6 +259,8 @@ class AutoLibrary(private val app: MusicApp) {
 
     private fun signedIn() = core.authStatus().let { it == AuthStatus.AUTHENTICATED || it == AuthStatus.VALIDATING || it == AuthStatus.TEMPORARILY_UNAVAILABLE }
     private fun books(): List<Book> = runCatching { core.books() }.getOrDefault(emptyList())
+    /** What comes after the song that plays. A book has no such list. */
+    private fun upcoming() = core.queueView().let { q -> q.items.drop(q.items.indexOfFirst { it.entryId == q.currentEntry } + 1).takeIf { q.currentEntry != null }.orEmpty().filter { !isBook(it.track.id) } }
     private fun history(): List<Track> = runCatching { core.historyCached(60u) }.getOrDefault(emptyList()).map { it.track }.distinctBy { it.id }
 
     private fun quickPicks(): List<Track> {
@@ -345,6 +352,8 @@ class AutoLibrary(private val app: MusicApp) {
         const val AGAIN = "again"
         const val FRESH = "fresh"
         const val LIKED = "liked"
+        const val UP_NEXT = "upnext"
+        const val Q = "q"
         const val HISTORY = "history"
         const val ALBUMS = "albums"
         const val SEARCH = "search"
@@ -372,9 +381,11 @@ class AutoLibrary(private val app: MusicApp) {
         const val SEP = "|"
         /** Places that are a list of songs, and the kinds of ids that open one. */
         private val SONGS = setOf(QUICK, AGAIN, FRESH, LIKED, HISTORY, OWN_SONGS, OWN_LIKED)
+        private val SINGLES = setOf(QUICK, AGAIN, FRESH, HISTORY, SEARCH)
         private val LISTS = listOf(PL, AL, AR, FD)
         const val SHORT = 8
         const val LONGEST = 500
+        const val LONGEST_QUEUE = 100
         const val QUICK_LIMIT = 40
         const val REFRESH_MS = 5 * 60_000L
         const val REMOTE_TIMEOUT_MS = 6_000L

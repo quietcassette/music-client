@@ -278,6 +278,36 @@ class CarTest {
         b.release(); stopService(); running = null
     }
 
+    /** With an account: similar songs follow what was picked in the car. */
+    @Test fun similarSongsFollowInTheCar() {
+        assumeTrue(System.getenv("MUSIC_TEST_DATA") != null)
+        val s = service(); val b = browser()
+        bg { app.core.validateSession(); app.core.home(false) }
+        fun queue() = bg { app.core.queueView() }
+        fun pick(what: String, item: MediaItem) {
+            val before = b.currentMediaItem?.mediaId
+            b.setMediaItem(item); b.prepare(); b.play()
+            wait(20_000) { b.isPlaying && b.currentMediaItem?.mediaId.let { it != before && !it.isNullOrEmpty() } }
+            val ms = wait(15_000) { queue().items.any { it.similar } }
+            val q = queue(); println("play car queue after $what: ${q.items.size} songs, ${q.items.count { it.similar }} similar after $ms ms, repeat ${q.repeat}, message ${app.errors.value}")
+            assertTrue("$what: ${q.items.size} songs, none similar", q.items.any { it.similar } && q.items.size < 40)
+            val next = ask(b.getChildren(AutoLibrary.UP_NEXT, 0, Int.MAX_VALUE, null)).value!!
+            assertEquals(q.items.drop(1).map { it.track.title }, next.map { it.mediaMetadata.title.toString() })
+        }
+        val home = ask(b.getChildren(AutoLibrary.HOME, 0, Int.MAX_VALUE, null)).value!!
+        for (ctx in listOf(AutoLibrary.QUICK, AutoLibrary.AGAIN, AutoLibrary.FRESH)) home.firstOrNull { it.mediaId.startsWith("t|$ctx|") }?.let { pick(ctx, MediaItem.Builder().setMediaId(it.mediaId).build()) }
+        pick("a spoken song", MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery("lost in yesterday").build()).build())
+        // The last of them, from the list, and then on by itself: a recommended song really plays.
+        val third = ask(b.getChildren(AutoLibrary.UP_NEXT, 0, Int.MAX_VALUE, null)).value!![2]
+        b.setMediaItem(MediaItem.Builder().setMediaId(third.mediaId).build()); b.prepare(); b.play()
+        wait(20_000) { b.isPlaying && b.mediaMetadata.title.toString() == third.mediaMetadata.title.toString() }
+        assertEquals(third.mediaMetadata.title.toString(), b.mediaMetadata.title.toString())
+        val after = queue().let { q -> q.items[q.items.indexOfFirst { it.entryId == q.currentEntry } + 1].track.title }
+        b.seekTo(b.duration - 4_000); wait(25_000) { b.isPlaying && b.mediaMetadata.title.toString() == after }
+        println("play car went on by itself to: ${b.mediaMetadata.title}"); assertEquals(after, b.mediaMetadata.title.toString())
+        b.release(); stopService(); running = null
+    }
+
     /** With an account: the menus, and what is said aloud. */
     @Test fun aRealLibraryInTheCar() {
         assumeTrue(System.getenv("MUSIC_TEST_DATA") != null)
