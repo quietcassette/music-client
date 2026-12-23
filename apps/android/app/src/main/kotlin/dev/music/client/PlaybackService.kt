@@ -57,6 +57,7 @@ class PlaybackService : MediaLibraryService() {
 
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaLibrarySession
+    private lateinit var shown: QueuePlayer
     private lateinit var coordinator: PlaybackCoordinator
     private lateinit var library: AutoLibrary
     internal lateinit var callback: MediaLibrarySession.Callback
@@ -91,7 +92,8 @@ class PlaybackService : MediaLibraryService() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         callback = LibraryCallback(app)
-        session = MediaLibrarySession.Builder(this, CorePlayer(player), callback)
+        shown = QueuePlayer(app, CorePlayer(player)) { asked?.cancel(); coordinator.goTo(it) }
+        session = MediaLibrarySession.Builder(this, shown, callback)
             .setSessionActivity(activity)
             .build()
         showButtons(app)
@@ -118,6 +120,7 @@ class PlaybackService : MediaLibraryService() {
                 session.setMediaButtonPreferences(buttons(it))
             }
         }
+        scope.launch { app.queue.collect { shown.refresh() } }
         // "Up next" on the car's screen, and its place on Home, follow the queue.
         scope.launch {
             app.queue.map { q -> q?.items.orEmpty().map { it.entryId } to q?.currentEntry }.distinctUntilChanged().collect { (ids, now) ->
@@ -270,12 +273,6 @@ class PlaybackService : MediaLibraryService() {
         override fun play() { if (!waiting) super.play() }
         override fun setPlayWhenReady(playWhenReady: Boolean) { if (!waiting || !playWhenReady) super.setPlayWhenReady(playWhenReady) }
         override fun seekToDefaultPosition() { if (!waiting) super.seekToDefaultPosition() }
-        // A line of the queue: the core has to know which song plays.
-        override fun seekToDefaultPosition(mediaItemIndex: Int) = seekTo(mediaItemIndex, 0)
-        override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
-            val entry = if (mediaItemIndex in 0 until mediaItemCount && mediaItemIndex != currentMediaItemIndex) getMediaItemAt(mediaItemIndex).mediaId.toULongOrNull() else null
-            if (entry != null) coordinator.goTo(entry) else super.seekTo(mediaItemIndex, positionMs)
-        }
         override fun setMediaItems(mediaItems: MutableList<MediaItem>, resetPosition: Boolean) {
             if (!intercept(mediaItems)) super.setMediaItems(mediaItems, resetPosition)
         }

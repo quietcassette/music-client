@@ -280,12 +280,20 @@ class CarTest {
         // Nothing there: the car is told, and what played goes on.
         tap("t|$own|local:none"); wait(500) { false }
         assertEquals("Nothing found to play.", app.errors.value); plays("goes on after a wrong one", "Song 2")
-        // The next song stands behind this one in the car's queue; a tap on it has to reach the core.
-        player.seekTo(player.duration - 9_000); wait(6_000) { player.mediaItemCount > 1 }
-        assertTrue("no next song", player.mediaItemCount > 1)
-        val next = player.getMediaItemAt(player.currentMediaItemIndex + 1).mediaMetadata.title.toString()
-        player.seekToDefaultPosition(player.currentMediaItemIndex + 1)
-        plays("a line of the queue", next) { bg { app.core.queueView() }.current()?.title == next }
+        // The car's queue screen: the whole list, the right line marked, and a tap on any line goes there.
+        tap("al|" + bg { app.core.localAlbums() }[0].id); plays("an album", "Song 1")
+        fun shown() = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaMetadata.title.toString() }
+        assertEquals(listOf("Song 1", "Song 2", "Song 3", "Song 4"), shown()); assertEquals(0, player.currentMediaItemIndex)
+        assertEquals("length of the song that plays", 40_000.0, player.duration.toDouble(), 500.0)
+        assertEquals("content", player.getMediaItemAt(2).mediaMetadata.artworkUri?.scheme)
+        player.seekToDefaultPosition(2)
+        plays("a line of the queue", "Song 3") { bg { app.core.queueView() }.current()?.title == "Song 3" && player.currentMediaItemIndex == 2 }
+        player.seekToNext(); plays("the wheel's next", "Song 4") { player.currentMediaItemIndex == 3 }
+        player.seekToPrevious(); plays("the wheel's previous", "Song 3") { player.currentMediaItemIndex == 2 }
+        // Into the next one by itself: the list stays, the mark moves on.
+        player.seekTo(37_000); plays("by itself", "Song 4") { player.currentMediaItemIndex == 3 && shown().size == 4 }
+        bg { app.core.addToQueue(songs[0]); app.refreshQueue() }; wait(3_000) { shown().size == 5 }
+        assertEquals("an added song", "Song 1", shown().last())
         stopService(); running = null
     }
 
@@ -330,10 +338,25 @@ class CarTest {
             assertTrue("$what: ${q.items.size} songs, none similar", q.items.any { it.similar } && q.items.size < 40)
             val next = ask(b.getChildren(AutoLibrary.UP_NEXT, 0, Int.MAX_VALUE, null)).value!!
             assertEquals(q.items.drop(1).map { it.track.title }, next.map { it.mediaMetadata.title.toString() })
+            wait(3_000) { b.mediaItemCount == q.items.size }
+            assertEquals("the car's own queue screen", q.items.map { it.track.title }, (0 until b.mediaItemCount).map { b.getMediaItemAt(it).mediaMetadata.title.toString() })
         }
         val home = ask(b.getChildren(AutoLibrary.HOME, 0, Int.MAX_VALUE, null)).value!!
         for (ctx in listOf(AutoLibrary.QUICK, AutoLibrary.AGAIN, AutoLibrary.FRESH)) home.firstOrNull { it.mediaId.startsWith("t|$ctx|") }?.let { pick(ctx, MediaItem.Builder().setMediaId(it.mediaId).build()) }
         pick("a spoken song", MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery("lost in yesterday").build()).build())
+        // Its music video, asked for by the phone's screen: picture and song go through the same session as the car's queue.
+        val song = queue().current()!!
+        bg { app.core.videoOptions(song) }.linked?.let { v ->
+            val size = b.mediaItemCount
+            val screen = android.view.Surface(android.graphics.SurfaceTexture(0)); b.setVideoSurface(screen)
+            ask(b.sendCustomCommand(PlaybackService.CMD_VIDEO, Bundle().apply { putString(PlaybackService.ARG_VIDEO, v) }))
+            wait(30_000) { app.video.value is VideoState.On && b.isPlaying && b.videoSize.width > 0 }
+            println("play car video of ${song.title}: ${app.video.value.javaClass.simpleName}, ${b.videoSize.width}x${b.videoSize.height}, ${b.mediaItemCount} lines")
+            assertTrue("no picture: ${app.video.value}", app.video.value is VideoState.On && b.videoSize.width > 0); assertEquals(size, b.mediaItemCount)
+            ask(b.sendCustomCommand(PlaybackService.CMD_VIDEO, Bundle.EMPTY)); wait(15_000) { app.video.value == VideoState.Off && b.isPlaying }
+            assertEquals(VideoState.Off, app.video.value)
+            b.clearVideoSurface(); screen.release()
+        }
         // The last of them, from the list, and then on by itself: a recommended song really plays.
         val third = ask(b.getChildren(AutoLibrary.UP_NEXT, 0, Int.MAX_VALUE, null)).value!![2]
         b.setMediaItem(MediaItem.Builder().setMediaId(third.mediaId).build()); b.prepare(); b.play()
