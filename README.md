@@ -1,8 +1,10 @@
-# Music
+# Marlow
 
 A light, native music player for YouTube Music on Windows and Android. One shared core in Rust, no Electron.
 
 > Not made by, connected with or endorsed by Google or YouTube. It plays through your own account, and YouTube can change things that stop it working at any time. Use it at your own risk and within the terms that apply to you.
+
+Up to version 0.3.6 this app was called "Music". Installed copies update to the new name by themselves; the files beginning with `Music_` in a release are the same ones, for those copies only.
 
 ## What it does
 
@@ -19,10 +21,10 @@ A light, native music player for YouTube Music on Windows and Android. One share
 
 ## Install (Windows 10 and 11, 64-bit)
 
-1. Download `Music_<version>_x64-setup.exe` from the latest release.
+1. Download `Marlow_<version>_x64-setup.exe` from the latest release.
 2. Run it. It installs for your user only and needs no administrator rights. The installer is not signed, so SmartScreen may warn. To check the file, compare it with the `.sha256` beside it:
    ```powershell
-   (Get-FileHash .\Music_<version>_x64-setup.exe -Algorithm SHA256).Hash.ToLower()
+   (Get-FileHash .\Marlow_<version>_x64-setup.exe -Algorithm SHA256).Hash.ToLower()
    ```
 3. Open **Settings > Account** and sign in with Google.
 
@@ -32,7 +34,7 @@ Most official songs need a signed-in account with YouTube Premium. Without one, 
 
 ## Install (Android 9 or later, 64-bit ARM)
 
-1. Download `Music_<version>_android.apk` from the latest release on the phone and open it. Android asks once whether this source may install apps.
+1. Download `Marlow_<version>_android.apk` from the latest release on the phone and open it. Android asks once whether this source may install apps.
 2. Open **Settings** in the app and sign in with Google.
 
 After that the app looks for new versions itself, once a day when you open it (Settings > Updates, can be switched off). It downloads and installs only when you tap, checks the SHA-256 of the file, and Android asks you before it installs.
@@ -72,7 +74,7 @@ Home, Library, Audiobooks and Local files, search and voice. Android Auto hides 
 
 1. On the phone open the settings of Android Auto and tap **Version** at the bottom, then tap the version text about ten times until it offers the developer settings.
 2. Three dots at the top right, **Developer settings**, turn on **Unknown sources**. This is not the same as Android's permission to install unknown apps.
-3. Disconnect the phone from the car and connect it again. If Music is still missing, look under **Customize launcher** in the settings of Android Auto.
+3. Disconnect the phone from the car and connect it again. If Marlow is still missing, look under **Customize launcher** in the settings of Android Auto.
 
 On GrapheneOS, Android Auto comes from its own App Store and needs the permissions described in the [GrapheneOS usage guide](https://grapheneos.org/usage#android-auto).
 

@@ -253,7 +253,7 @@ impl Engine {
             init.set_property("input-vo-keyboard", "no")?;
             init.set_property("terminal", "no")?;
             init.set_property("config", "no")?;
-            init.set_property("audio-client-name", "Music")?;
+            init.set_property("audio-client-name", "Marlow")?;
             init.set_property("msg-level", "all=warn")?;
             Ok(())
         })

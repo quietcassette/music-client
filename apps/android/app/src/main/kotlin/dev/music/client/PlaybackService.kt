@@ -310,7 +310,7 @@ class PlaybackService : MediaLibraryService() {
             session: MediaLibrarySession, browser: MediaSession.ControllerInfo, parentId: String, page: Int, pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
-            if (parentId == AutoLibrary.HOME && library.nothingYet()) return@future LibraryResult.ofError(SessionError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED, "Open Music on your phone and sign in."))
+            if (parentId == AutoLibrary.HOME && library.nothingYet()) return@future LibraryResult.ofError(SessionError(SessionError.ERROR_SESSION_AUTHENTICATION_EXPIRED, "Open Marlow on your phone and sign in."))
             val all = library.children(parentId)
             scope.launch { if (library.refresh(parentId)) session.notifyChildrenChanged(parentId, Int.MAX_VALUE, params) }
             val from = (page.toLong() * pageSize).coerceAtMost(all.size.toLong()).toInt()

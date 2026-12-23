@@ -40,7 +40,7 @@ class AutoLibrary(private val app: MusicApp) {
 
     // ---- tree ---------------------------------------------------------------------------------
 
-    fun rootItem(): MediaItem = entry(ROOT, "Music", open = true)
+    fun rootItem(): MediaItem = entry(ROOT, app.getString(R.string.app_name), open = true)
 
     /** The fixed places of the tree. */
     private fun place(id: String): MediaItem? = when (id) {

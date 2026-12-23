@@ -131,7 +131,7 @@ pub fn hex(bytes: &[u8]) -> String {
 }
 
 pub fn installer_name(version: &str) -> String {
-    format!("Music_{version}_x64-setup.exe")
+    format!("Marlow_{version}_x64-setup.exe")
 }
 
 // ---- transport --------------------------------------------------------------------------
@@ -363,7 +363,7 @@ pub fn clean_updates_dir(dir: &Path) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let n = e.file_name().to_string_lossy().to_string();
-        if n.starts_with("Music_") && (n.ends_with("_x64-setup.exe") || n.ends_with("_x64-setup.exe.part")) {
+        if (n.starts_with("Marlow_") || n.starts_with("Music_")) && (n.ends_with("_x64-setup.exe") || n.ends_with("_x64-setup.exe.part")) {
             let _ = std::fs::remove_file(e.path());
         }
     }

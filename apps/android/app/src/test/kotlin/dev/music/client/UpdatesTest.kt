@@ -23,7 +23,7 @@ class UpdatesTest {
     private val asked = ArrayList<String>()
 
     private fun release(v: String, host: String = "github.com", size: Int = apk.size) = """{"tag_name":"v$v","draft":false,"prerelease":false,"body":"**New**\n\n- One **thing**\n- Another\n\nInstall it.","assets":[
-        {"name":"Music_${v}_android.apk","size":$size,"browser_download_url":"https://$host/a.apk"},{"name":"Music_${v}_android.apk.sha256","size":65,"browser_download_url":"https://$host/a.sha256"}]}"""
+        {"name":"Marlow_${v}_android.apk","size":$size,"browser_download_url":"https://$host/a.apk"},{"name":"Marlow_${v}_android.apk.sha256","size":65,"browser_download_url":"https://$host/a.sha256"}]}"""
 
     private fun updates(json: String, hash: String = good, mine: String = "0.3.2", moved: String = "https://release-assets.githubusercontent.com/x", code: Int = 200) = Updates(app, mine) { u, _ ->
         asked += u.toString()
@@ -47,7 +47,7 @@ class UpdatesTest {
         val u = updates(release("0.3.3")); u.check()
         val r = (u.state.value as Update.Available).release
         assertEquals("0.3.3", r.version); assertEquals(listOf("One thing", "Another"), r.news); assertEquals("nothing loaded unasked", 1, asked.size)
-        u.download(); assertEquals(Update.Ready(r), u.state.value); assertEquals(listOf("Music_0.3.3.apk"), left())
+        u.download(); assertEquals(Update.Ready(r), u.state.value); assertEquals(listOf("Marlow_0.3.3.apk"), left())
         u.install(); assertEquals(Update.Ready(r), u.state.value); assertEquals(1, app.packageManager.packageInstaller.mySessions.size)
         u.answered(PackageInstaller.STATUS_FAILURE_ABORTED); assertEquals(Update.Ready(r), u.state.value)
         u.answered(PackageInstaller.STATUS_FAILURE_CONFLICT); assertTrue(u.state.value is Update.Failed)
@@ -83,7 +83,7 @@ class UpdatesTest {
         val r = (u.state.value as Update.Available).release
         u.download(); println("    live file ${left()} of ${r.size}, ${u.state.value::class.simpleName}")
         assertEquals(Update.Ready(r), u.state.value)
-        val p = app.packageManager.getPackageArchiveInfo(File(app.cacheDir, "updates/Music_${r.version}.apk").path, 0)
+        val p = app.packageManager.getPackageArchiveInfo(File(app.cacheDir, "updates/Marlow_${r.version}.apk").path, 0)
         println("    live package ${p?.packageName} ${p?.versionName}")
         val now = Updates(app, r.version); now.check(); assertEquals(Update.Latest, now.state.value)
     }

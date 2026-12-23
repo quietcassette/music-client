@@ -78,8 +78,13 @@ class CarTest {
         bg { app.core.setSetting("queue.similar", "0"); app.core.localSetFolders(listOf(music.parentFile!!.parent!!)) }
         return bg { app.core.localTracks() }.sortedBy { it.title }
     }
+    /** A test that fails must not leave its service behind: the next one could not open a session. */
+    private var running: ServiceController<PlaybackService>? = null
+    @org.junit.After fun stopService() { running?.let { runCatching { it.destroy() } } }
+
     private fun service(): ServiceController<PlaybackService> {
         val s = Robolectric.buildService(PlaybackService::class.java).create()
+        running = s
         val name = ComponentName(app, PlaybackService::class.java)
         shadowOf(app).setComponentNameAndServiceForBindService(name, s.get().onBind(Intent(MediaLibraryService.SERVICE_INTERFACE).setComponent(name)))
         return s
@@ -107,7 +112,7 @@ class CarTest {
         assertFalse(forCar.contains(PlaybackService.CMD_START_ENTRY) || forCar.contains(PlaybackService.CMD_STOP_PLAYBACK) || forCar.contains(PlaybackService.CMD_VIDEO))
         val forOthers = it.callback.onConnect(it.session(), stranger).availableSessionCommands
         assertFalse(buttons.any { b -> forOthers.contains(b) } || forOthers.contains(SessionCommand.COMMAND_CODE_LIBRARY_GET_CHILDREN))
-        s.destroy()
+        stopService(); running = null
     }
 
     /** Opens everything there is, and asks for each thing that can be played. */
@@ -193,7 +198,7 @@ class CarTest {
         wait(4_000) { b.currentPosition < was - 6_000 }
         assertTrue("back: $was, ${b.currentPosition}", b.currentPosition in was - 11_000..was - 5_000)
         assertTrue("the wheel's keys", b.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT) && b.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS))
-        b.release(); s.destroy()
+        b.release(); stopService(); running = null
     }
 
     private fun picture(u: Uri): Bitmap = app.contentResolver.openFileDescriptor(u, "r")!!.use { BitmapFactory.decodeFileDescriptor(it.fileDescriptor) }
@@ -244,7 +249,7 @@ class CarTest {
         val next = player.getMediaItemAt(player.currentMediaItemIndex + 1).mediaMetadata.title.toString()
         player.seekToDefaultPosition(player.currentMediaItemIndex + 1)
         plays("a line of the queue", next) { bg { app.core.queueView() }.current()?.title == next }
-        s.destroy()
+        stopService(); running = null
     }
 
     @Test fun likeShuffleAndRepeatOnTheCarsScreen() {
@@ -270,7 +275,7 @@ class CarTest {
         vm.toggleLike(now); wait(4_000) { icons()[0] == CommandButton.ICON_HEART_FILLED }; assertEquals(CommandButton.ICON_HEART_FILLED, icons()[0])
         press(0) { now.id !in vm.likedIds.value }
         assertTrue("still plays", b.isPlaying)
-        b.release(); s.destroy()
+        b.release(); stopService(); running = null
     }
 
     /** With an account: the menus, and what is said aloud. */
@@ -297,6 +302,6 @@ class CarTest {
             assertTrue(b.isPlaying && b.mediaMetadata.artist.toString().contains("Tame Impala"))
             wait(1_500) { false }
         }
-        b.release(); s.destroy()
+        b.release(); stopService(); running = null
     }
 }

@@ -30,12 +30,21 @@ if ($MakeLatest -and -not $Publish) { Fail "-MakeLatest needs -Publish" }
 if ($Version -notmatch '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') { Fail "Version must be strict stable SemVer with v prefix (e.g. v0.1.0)" }
 $Tag = $Version; $Ver = $Version.Substring(1)
 $Stage = Join-Path $Root ".local\releases\$Tag"
-$InstallerName = "Music_${Ver}_x64-setup.exe"
+$InstallerName = "Marlow_${Ver}_x64-setup.exe"
 $Installer = Join-Path $Stage $InstallerName
 $HashFile = "$Installer.sha256"
 # The Android app is built and signed on its own; when it lies in the staging folder it is published too.
-$Apk = Join-Path $Stage "Music_${Ver}_android.apk"
-function Extra-Assets { @($Apk, "$Apk.sha256") | Where-Object { Test-Path -LiteralPath $_ } }
+$Apk = Join-Path $Stage "Marlow_${Ver}_android.apk"
+# Up to 0.3.6 the app was called Music, and those versions look for files of that name when they update: the same files once more.
+function Extra-Assets {
+  $files = @($Apk, "$Apk.sha256") | Where-Object { Test-Path -LiteralPath $_ }
+  $files
+  foreach ($f in @($Installer, $HashFile) + $files) {
+    $old = Join-Path $Stage ((Split-Path $f -Leaf) -replace '^Marlow_', 'Music_')
+    Copy-Item -LiteralPath $f -Destination $old -Force
+    $old
+  }
+}
 
 function Check-Staged {
   foreach ($f in @($Installer, $HashFile)) { if (-not (Test-Path -LiteralPath $f)) { Fail "Missing staged file $f" } }
@@ -59,7 +68,7 @@ if (-not $Publish) {
   $pkg = (Get-Content apps\windows\package.json -Raw | ConvertFrom-Json)
   $cargo = [regex]::Match((Get-Content Cargo.toml -Raw), '(?ms)\[workspace\.package\].*?^version\s*=\s*"([^"]+)"').Groups[1].Value
   if ($tauri.version -ne $Ver -or $pkg.version -ne $Ver -or $cargo -ne $Ver) { Fail "Version mismatch: tag $Ver, tauri $($tauri.version), package.json $($pkg.version), Cargo workspace $cargo" }
-  if ($tauri.identifier -ne "app.music.windows" -or $tauri.productName -ne "Music") { Fail "Unexpected app identity in tauri.conf.json" }
+  if ($tauri.identifier -ne "app.music.windows" -or $tauri.productName -ne "Marlow") { Fail "Unexpected app identity in tauri.conf.json" }
   if (@($tauri.bundle.targets) -ne @("nsis") -or $tauri.bundle.windows.nsis.installMode -ne "currentUser") { Fail "Unexpected NSIS configuration" }
   $mpv = Join-Path $Root "apps\windows\vendor\libmpv\libmpv-2.dll"
   if (-not (Test-Path -LiteralPath $mpv)) { Fail "Local libmpv input missing: $mpv (see README)" }

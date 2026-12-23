@@ -68,7 +68,7 @@ class Updates(private val app: MusicApp, private val installed: String = BuildIn
     private val busy = AtomicBoolean(false)
     @Volatile private var stop = false
     private val dir = File(app.cacheDir, "updates")
-    private fun file(r: Release) = File(dir, "Music_${r.version}.apk")
+    private fun file(r: Release) = File(dir, "Marlow_${r.version}.apk")
 
     var daily: Boolean
         get() = app.prefs.getBoolean("update_daily", true)
@@ -164,7 +164,7 @@ class Updates(private val app: MusicApp, private val installed: String = BuildIn
         if (o.optBoolean("draft") || o.optBoolean("prerelease")) throw Problem(UNUSABLE)
         if (!newer(versionOf(v) ?: throw Problem(UNUSABLE), mine)) return null
         val files = o.getJSONArray("assets").let { a -> (0 until a.length()).map(a::getJSONObject) }.associateBy { it.getString("name") }
-        val name = "Music_${v}_android.apk"
+        val name = "Marlow_${v}_android.apk"
         val apk = files[name] ?: throw Problem(UNUSABLE)
         val hash = files["$name.sha256"] ?: throw Problem(UNUSABLE)
         val size = apk.getLong("size")

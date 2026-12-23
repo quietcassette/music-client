@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "core"
-version = "0.3.6"
+version = "0.4.0"
 dependencies = [
  "lofty",
  "reqwest 0.12.28",
@@ -983,7 +983,7 @@ dependencies = [
 
 [[package]]
 name = "dev-cli"
-version = "0.3.6"
+version = "0.4.0"
 dependencies = [
  "core",
  "tokio",
@@ -2650,7 +2650,7 @@ dependencies = [
 
 [[package]]
 name = "music-android-ffi"
-version = "0.3.6"
+version = "0.4.0"
 dependencies = [
  "core",
  "reqwest 0.12.28",
@@ -2663,7 +2663,7 @@ dependencies = [
 
 [[package]]
 name = "music-windows"
-version = "0.3.6"
+version = "0.4.0"
 dependencies = [
  "base64 0.23.1",
  "core",

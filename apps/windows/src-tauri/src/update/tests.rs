@@ -66,8 +66,8 @@ fn release_json(tag: &str, size: u64) -> Vec<u8> {
     let v = tag.trim_start_matches('v');
     format!(
         r#"{{"tag_name":"{tag}","draft":false,"prerelease":false,"body":"Notes\r\nline","published_at":"2026-01-02T00:00:00Z","assets":[
-        {{"name":"Music_{v}_x64-setup.exe","url":"{A_INST}","browser_download_url":"https://github.com/o/r/releases/download/{tag}/a.exe","size":{size}}},
-        {{"name":"Music_{v}_x64-setup.exe.sha256","url":"{A_HASH}","browser_download_url":"https://github.com/o/r/releases/download/{tag}/a.sha","size":65}}]}}"#
+        {{"name":"Marlow_{v}_x64-setup.exe","url":"{A_INST}","browser_download_url":"https://github.com/o/r/releases/download/{tag}/a.exe","size":{size}}},
+        {{"name":"Marlow_{v}_x64-setup.exe.sha256","url":"{A_HASH}","browser_download_url":"https://github.com/o/r/releases/download/{tag}/a.sha","size":65}}]}}"#
     )
     .into_bytes()
 }
@@ -129,7 +129,7 @@ fn version_parsing_and_ordering() {
 fn hash_file_parsing() {
     let h = "a".repeat(64);
     assert_eq!(parse_hash_file(&format!("{h}\n")), Some(h.clone()));
-    assert_eq!(parse_hash_file(&format!("{h}  Music_1.0.0_x64-setup.exe\r\n")), Some(h.clone()));
+    assert_eq!(parse_hash_file(&format!("{h}  Marlow_1.0.0_x64-setup.exe\r\n")), Some(h.clone()));
     assert_eq!(parse_hash_file(&"A".repeat(64)), Some(h));
     for bad in ["", "abc", &"g".repeat(64), &"a".repeat(63), &"a".repeat(65)] {
         assert_eq!(parse_hash_file(bad), None, "{bad}");
@@ -232,7 +232,7 @@ async fn redirect_to_foreign_or_http_host_is_refused() {
         let e = run_dl(&f, &info(&data), Some("t"), &dir, &AtomicBool::new(false)).await.unwrap_err();
         assert_eq!(e, fail(Stage::Download, Class::Host), "{bad}");
         assert!(f.log.lock().unwrap().iter().all(|(u, _)| u != bad), "never contacted {bad}");
-        assert!(!dir.join("Music_0.2.0_x64-setup.exe.part").exists());
+        assert!(!dir.join("Marlow_0.2.0_x64-setup.exe.part").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 }
@@ -240,20 +240,20 @@ async fn redirect_to_foreign_or_http_host_is_refused() {
 #[tokio::test]
 async fn download_verifies_and_renames_atomically() {
     let data = payload(100_000);
-    let f = dl_fake(&data, &format!("{}  Music_0.2.0_x64-setup.exe\n", sha(&data)));
+    let f = dl_fake(&data, &format!("{}  Marlow_0.2.0_x64-setup.exe\n", sha(&data)));
     let dir = tmp("ok");
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("Music_0.1.0_x64-setup.exe"), b"old").unwrap();
-    std::fs::write(dir.join("Music_0.0.9_x64-setup.exe.part"), b"stale").unwrap();
+    std::fs::write(dir.join("Marlow_0.1.0_x64-setup.exe"), b"old").unwrap();
+    std::fs::write(dir.join("Marlow_0.0.9_x64-setup.exe.part"), b"stale").unwrap();
     std::fs::write(dir.join("unrelated.txt"), b"keep").unwrap();
     let (mut seen, mut verifying) = (0u32, 0u32);
     let r = download(&f, &info(&data), None, &dir, &AtomicBool::new(false), &mut |_, _| seen += 1, &mut || verifying += 1).await.unwrap();
     let Downloaded::Ready { path, sha256 } = r else { panic!() };
-    assert_eq!(path, dir.join("Music_0.2.0_x64-setup.exe"));
+    assert_eq!(path, dir.join("Marlow_0.2.0_x64-setup.exe"));
     assert_eq!(sha256, sha(&data));
     assert_eq!(std::fs::read(&path).unwrap(), data);
-    assert!(!dir.join("Music_0.2.0_x64-setup.exe.part").exists());
-    assert!(!dir.join("Music_0.1.0_x64-setup.exe").exists() && !dir.join("Music_0.0.9_x64-setup.exe.part").exists(), "stale installers removed");
+    assert!(!dir.join("Marlow_0.2.0_x64-setup.exe.part").exists());
+    assert!(!dir.join("Marlow_0.1.0_x64-setup.exe").exists() && !dir.join("Marlow_0.0.9_x64-setup.exe.part").exists(), "stale installers removed");
     assert!(dir.join("unrelated.txt").exists(), "only our own files are cleaned");
     assert!(seen >= 1 && verifying == 1);
     let log = f.log.lock().unwrap();

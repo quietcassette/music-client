@@ -115,7 +115,7 @@ class PlaybackClient(private val context: Context) {
     fun showPicture(on: Boolean) {
         controller?.let { it.trackSelectionParameters = it.trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, !on).build() }
     }
-    /** "Play … on Music", spoken to the phone. The service finds out what is meant, as it does in the car. */
+    /** "Play … on Marlow", spoken to the phone. The service finds out what is meant, as it does in the car. */
     fun playSpoken(words: String, extras: Bundle?) = run {
         it.setMediaItem(MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(words).setExtras(extras).build()).build())
         it.prepare(); it.play()

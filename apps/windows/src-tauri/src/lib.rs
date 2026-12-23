@@ -376,7 +376,7 @@ async fn mini_open(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let mut b = WebviewWindowBuilder::new(&app, MINI, WebviewUrl::App("index.html".into()))
-        .title("Music mini player")
+        .title("Marlow mini player")
         .inner_size(380.0, 136.0)
         .resizable(false)
         .maximizable(false)
@@ -463,7 +463,7 @@ pub fn open_main_window(app: &AppHandle) {
         return;
     }
     // Tauri's own drop handler swallows HTML5 drag and drop on Windows, which queue and playlist reordering use.
-    let mut b = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into())).title("Music").min_inner_size(300.0, 340.0).decorations(false).visible(false).disable_drag_drop_handler();
+    let mut b = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into())).title("Marlow").min_inner_size(300.0, 340.0).decorations(false).visible(false).disable_drag_drop_handler();
     b = match saved_geometry(app) {
         Some((w, h, x, y)) if w >= 300 && h >= 340 && x > -10_000 => b.inner_size(w as f64, h as f64).position(x as f64, y as f64),
         _ => b.inner_size(1100.0, 720.0).center(),
@@ -650,7 +650,7 @@ fn spawn_forwarder(app: AppHandle, player: PlayerHandle, discord: discord::Disco
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Music", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Marlow", true, None::<&str>)?;
     let toggle = MenuItem::with_id(app, "toggle", "Play / Pause", true, None::<&str>)?;
     let next = MenuItem::with_id(app, "next", "Next", true, None::<&str>)?;
     let prev = MenuItem::with_id(app, "prev", "Previous", true, None::<&str>)?;
@@ -659,7 +659,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/icon.png"))?;
     TrayIconBuilder::with_id("tray")
         .icon(icon)
-        .tooltip("Music")
+        .tooltip("Marlow")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, ev| {
