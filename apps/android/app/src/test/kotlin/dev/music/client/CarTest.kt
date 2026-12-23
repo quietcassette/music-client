@@ -201,6 +201,43 @@ class CarTest {
         b.release(); stopService(); running = null
     }
 
+    /** From the music to the book and back with one touch each, and a place that another device has moved on. */
+    @Test fun theBookIsOneTouchAway() {
+        val at = System.getenv("MUSIC_BOOKS"); assumeTrue(at != null)
+        fun there(path: String, body: String) = bg {
+            val c = java.net.URL("http://$at/_test$path").openConnection() as java.net.HttpURLConnection
+            c.doOutput = true; c.requestMethod = "POST"; c.outputStream.use { it.write(body.toByteArray()) }; c.inputStream.close()
+        }
+        val songs = songs()
+        bg { app.core.booksSignIn("http://$at", "sam", "test-only", true); app.core.booksRefresh() }
+        val a = bg { app.core.books() }.first { it.title.startsWith("The Long") }
+        there("/set", """{"id":"${a.id}","at":50}"""); bg { app.core.booksRefresh() }
+        val s = service(); val b = browser()
+        fun home() = ask(b.getChildren(AutoLibrary.HOME, 0, Int.MAX_VALUE, null)).value!!
+        assertEquals("first on Home", "bk|${a.id}", home()[0].mediaId)
+        fun names() = b.mediaButtonPreferences.map { it.displayName.toString() }
+        fun press(name: String) = ask(b.sendCustomCommand(b.mediaButtonPreferences.first { it.displayName.toString() == name }.sessionCommand!!, Bundle.EMPTY))
+        fun until(what: String, go: () -> Boolean) { var ok = false; val ms = wait(8_000) { go().also { ok = it } }; println("play book car $what: ${ms}ms, ${b.mediaMetadata.title} at ${b.currentPosition}, ${names()}"); assertTrue("$what: ${b.mediaMetadata.title} at ${b.currentPosition}, ${names()}, ${app.errors.value}", ok) }
+
+        b.setMediaItem(MediaItem.Builder().setMediaId("t|${AutoLibrary.OWN_SONGS}|${songs[1].id}").build()); b.prepare(); b.play()
+        until("music") { b.isPlaying && b.mediaMetadata.title.toString() == "Song 2" && b.currentPosition > 300 && names().getOrNull(1) == "Continue ${a.title}" }
+        b.seekTo(15_000); until("music further on") { b.currentPosition > 15_300 }
+        press("Continue ${a.title}")
+        until("the book") { b.isPlaying && isBook(bg { app.core.queueView() }.current()?.id) && b.currentPosition in 50_000..56_000 && names().getOrNull(2) == "Back to Song 2" }
+        press("Back to Song 2")
+        until("the music again") { b.isPlaying && b.mediaMetadata.title.toString() == "Song 2" && b.currentPosition in 15_000..22_000 && "Continue ${a.title}" in names() }
+
+        // Heard elsewhere meanwhile: opening Home notices it.
+        wait(1_500) { false }
+        there("/set", """{"id":"${a.id}","at":100}""")
+        val library = AutoLibrary(app)
+        assertTrue("no news", bg { runBlocking { library.refresh(AutoLibrary.HOME) } } || bg { app.core.books() }.first { it.id == a.id }.atMs == 100_000uL)
+        assertEquals(100_000uL, bg { app.core.books() }.first { it.id == a.id }.atMs)
+        press("Continue ${a.title}")
+        until("where the other device was") { b.isPlaying && isBook(bg { app.core.queueView() }.current()?.id) && b.currentPosition in 9_000..16_000 }
+        b.release(); stopService(); running = null
+    }
+
     private fun picture(u: Uri): Bitmap = app.contentResolver.openFileDescriptor(u, "r")!!.use { BitmapFactory.decodeFileDescriptor(it.fileDescriptor) }
 
     @Test fun coversOpenOnlyWithASignature() {

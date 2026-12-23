@@ -19,6 +19,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.music_android.Album
 import uniffi.music_android.AuthStatus
 import uniffi.music_android.Book
+import uniffi.music_android.BooksLink
 import uniffi.music_android.Item
 import uniffi.music_android.PlaybackCtx
 import uniffi.music_android.Playlist
@@ -118,7 +119,8 @@ class AutoLibrary(private val app: MusicApp) {
     private fun home(): List<MediaItem> {
         val h = core.homeCached()
         val picks = quickPicks()
-        return listOfNotNull(place(UP_NEXT).takeIf { upcoming().isNotEmpty() }) + books().filter { it.begun() }.take(2).map { book(it, "Continue listening") } +
+        // The book comes first: it is what a drive goes on with, and it has to be there without looking for it.
+        return books().filter { it.begun() }.take(2).map { book(it, "Continue listening") } + listOfNotNull(place(UP_NEXT).takeIf { upcoming().isNotEmpty() }) +
             (if (picks.isEmpty()) emptyList() else listOf(shuffleItem(QUICK, "Shuffle quick picks", "Quick picks")) + picks.take(SHORT).map { track(QUICK, it, "Quick picks") }) +
             h?.mixes.orEmpty().map { entry("$PL$SEP${it.id}", it.title, it.sub, it.coverUrl, open = true, group = "Mixed for you") } +
             h?.again.orEmpty().take(SHORT).map { track(AGAIN, it, "Listen again") } +
@@ -158,12 +160,18 @@ class AutoLibrary(private val app: MusicApp) {
         looked[parent] = now
         val before = children(parent)
         when (parent) {
-            BOOKS -> runCatching { core.booksRefresh() }
-            HOME -> { runCatching { if (signedIn()) core.refreshHistory(false) }; runCatching { core.home(false) } }
+            BOOKS -> readBooks()
+            HOME -> { readBooks(); runCatching { if (signedIn()) core.refreshHistory(false) }; runCatching { core.home(false) } }
             else -> if (signedIn()) { runCatching { core.likedTracks(false) }; runCatching { core.playlists(false) }; runCatching { core.savedAlbums(false) } }
         }
-        fun shown(l: List<MediaItem>) = l.map { it.mediaId to it.mediaMetadata.title.toString() }
+        fun shown(l: List<MediaItem>) = l.map { Triple(it.mediaId, it.mediaMetadata.title.toString(), it.mediaMetadata.subtitle?.toString()) }
         shown(children(parent)) != shown(before)
+    }
+
+    /** The places in the books, also those from other devices. */
+    private fun readBooks() {
+        if (core.booksStatus().link == BooksLink.NONE) return
+        runCatching { core.booksRefresh() }.onSuccess { app.booksChanged.tryEmit(Unit) }
     }
 
     // ---- playback requests -----------------------------------------------------------------------

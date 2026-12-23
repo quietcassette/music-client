@@ -103,7 +103,9 @@ class PlaybackService : MediaLibraryService() {
     // ---- buttons beside play and pause (car, notification) ---------------------------------------------------
 
     /** What the buttons show. `liked` is null when the song cannot be liked. */
-    private data class Look(val book: Boolean, val liked: Boolean?, val shuffle: Boolean, val repeat: RepeatKind)
+    private data class Look(val book: Boolean, val liked: Boolean?, val shuffle: Boolean, val repeat: RepeatKind, val other: Other? = null)
+    /** The other side of the player: the book to go on with while music plays, or the song that waits while a book does. */
+    private data class Other(val id: String, val title: String)
     private var look: Look? = null
     private var upNext = false
     /** Shown at once, while YouTube Music is still being told. */
@@ -111,7 +113,7 @@ class PlaybackService : MediaLibraryService() {
 
     private fun showButtons(app: MusicApp) {
         scope.launch {
-            combine(app.queue, app.likesChanged.onStart { emit(Unit) }, wanted) { q, _, w -> q to w }.mapLatest { (q, w) -> withContext(Dispatchers.IO) { lookOf(app, q, w) } }.distinctUntilChanged().collect {
+            combine(app.queue, app.likesChanged.onStart { emit(Unit) }, wanted, app.booksChanged.onStart { emit(Unit) }) { q, _, w, _ -> q to w }.mapLatest { (q, w) -> withContext(Dispatchers.IO) { lookOf(app, q, w) } }.distinctUntilChanged().collect {
                 look = it
                 session.setMediaButtonPreferences(buttons(it))
             }
@@ -127,7 +129,7 @@ class PlaybackService : MediaLibraryService() {
     }
     private fun lookOf(app: MusicApp, q: QueueView?, w: Pair<String, Boolean>?): Look? {
         val t = q?.current() ?: return null
-        if (isBook(t.id)) return Look(true, null, false, RepeatKind.OFF)
+        if (isBook(t.id)) return Look(true, null, false, RepeatKind.OFF, runCatching { app.core.parkedTrack() }.getOrNull()?.let { Other(it.id, it.title) })
         val liked = runCatching {
             when {
                 w?.first == t.id -> w.second
@@ -136,19 +138,23 @@ class PlaybackService : MediaLibraryService() {
                 else -> null
             }
         }.getOrNull()
-        return Look(false, liked, q.shuffle, q.repeat)
+        return Look(false, liked, q.shuffle, q.repeat, runCatching { app.core.books().firstOrNull { it.begun() } }.getOrNull()?.let { Other(it.id, it.title) })
     }
     private fun buttons(l: Look?): List<CommandButton> {
         fun button(icon: Int, name: String, what: String, slot: Int) = CommandButton.Builder(icon).setDisplayName(name).setSessionCommand(SessionCommand(what, Bundle.EMPTY)).setSlots(slot, CommandButton.SLOT_OVERFLOW).build()
+        fun drawn(icon: Int, name: String, what: String) = CommandButton.Builder(CommandButton.ICON_UNDEFINED).setCustomIconResId(icon).setDisplayName(name).setSessionCommand(SessionCommand(what, Bundle.EMPTY)).setSlots(CommandButton.SLOT_OVERFLOW).build()
         return when {
             l == null -> emptyList()
             // Previous and Next do the same in a book, so the keys on the steering wheel work too; these say so.
-            l.book -> listOf(
+            l.book -> listOfNotNull(
                 button(CommandButton.ICON_SKIP_BACK_10, "Back 10 seconds", ACTION_BACK, CommandButton.SLOT_BACK_SECONDARY),
                 button(CommandButton.ICON_SKIP_FORWARD_30, "On 30 seconds", ACTION_ON, CommandButton.SLOT_FORWARD_SECONDARY),
+                l.other?.let { drawn(R.drawable.car_note, "Back to ${it.title}", ACTION_MUSIC) },
             )
             else -> listOfNotNull(
                 l.liked?.let { button(if (it) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED, if (it) "Remove from liked songs" else "Like", ACTION_LIKE, CommandButton.SLOT_BACK_SECONDARY) },
+                // Second, so it is not hidden behind the dots.
+                l.other?.let { drawn(R.drawable.car_books, "Continue ${it.title}", ACTION_BOOK) },
                 button(if (l.shuffle) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF, if (l.shuffle) "Shuffle is on" else "Shuffle is off", ACTION_SHUFFLE, CommandButton.SLOT_FORWARD_SECONDARY),
                 when (l.repeat) {
                     RepeatKind.OFF -> button(CommandButton.ICON_REPEAT_OFF, "Repeat is off", ACTION_REPEAT, CommandButton.SLOT_OVERFLOW)
@@ -159,6 +165,13 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /** The newest request wins, whether from a list, a voice or a button. */
+    private fun ask(work: suspend () -> Unit) {
+        asked?.cancel()
+        coordinator.dropStart()
+        asked = scope.launch { work() }
+    }
+
     private fun pressed(what: String) {
         val app = application as MusicApp
         val now = app.queue.value ?: return
@@ -167,6 +180,8 @@ class PlaybackService : MediaLibraryService() {
         when (what) {
             ACTION_BACK -> if (l.book) coordinator.previous()
             ACTION_ON -> if (l.book) coordinator.next()
+            ACTION_BOOK -> if (!l.book) l.other?.let { b -> ask { coordinator.play(PlayRequest(emptyList(), 0, uniffi.music_android.PlaybackCtx.Standalone, false, book = b.id)) } }
+            ACTION_MUSIC -> if (l.book) ask { coordinator.backToMusic() }
             ACTION_LIKE -> l.liked?.let { was ->
                 wanted.value = track.id to !was
                 scope.launch {
@@ -242,9 +257,7 @@ class PlaybackService : MediaLibraryService() {
         private fun intercept(items: List<MediaItem>, startIndex: Int = 0): Boolean {
             if (items.isEmpty() || items.all { it.localConfiguration != null }) return false
             val item = items.getOrNull(startIndex) ?: items.first()
-            asked?.cancel()
-            coordinator.dropStart()
-            asked = scope.launch {
+            ask {
                 val req = runCatching { library.resolvePlay(item) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
                 if (req != null) coordinator.play(req) else { app.postError("Nothing found to play."); tellCar("Nothing found to play.") }
             }
@@ -424,7 +437,9 @@ class PlaybackService : MediaLibraryService() {
         const val ACTION_REPEAT = "dev.music.REPEAT"
         const val ACTION_BACK = "dev.music.BACK"
         const val ACTION_ON = "dev.music.ON"
-        private val BUTTONS = listOf(ACTION_LIKE, ACTION_SHUFFLE, ACTION_REPEAT, ACTION_BACK, ACTION_ON)
+        const val ACTION_BOOK = "dev.music.BOOK"
+        const val ACTION_MUSIC = "dev.music.BACK_TO_MUSIC"
+        private val BUTTONS = listOf(ACTION_LIKE, ACTION_SHUFFLE, ACTION_REPEAT, ACTION_BACK, ACTION_ON, ACTION_BOOK, ACTION_MUSIC)
         private val SIGNED_IN = listOf(AuthStatus.AUTHENTICATED, AuthStatus.VALIDATING, AuthStatus.TEMPORARILY_UNAVAILABLE)
         const val ARG_VIDEO = "video"
         const val ARG_ENTRY = "entry"

@@ -259,6 +259,15 @@ class PlaybackCoordinator(
         starting?.join()
     }
 
+    /** The song that waited while a book played, where it was left. */
+    suspend fun backToMusic() {
+        val s = queueing.withLock { withContext(Dispatchers.IO) { runCatching { core.backToMusic() }.getOrNull() } } ?: return
+        app.refreshQueueBg()
+        app.booksChanged.tryEmit(Unit)
+        startEntry(s.entryId, s.startMs.toLong())
+        starting?.join()
+    }
+
     fun release() {
         tick?.cancel()
         preparing?.cancel()
