@@ -76,7 +76,7 @@ Home, Library, Audiobooks and Local files, search and voice. Android Auto hides 
 
 On GrapheneOS, Android Auto comes from its own App Store and needs the permissions described in the [GrapheneOS usage guide](https://grapheneos.org/usage#android-auto).
 
-It has not been tried in a real car yet.
+It has been opened on a real phone with the car screen for PCs, not in a real car yet.
 
 Needed: Android SDK with NDK 27, JDK 21 or later, `rustup target add aarch64-linux-android`, `cargo install cargo-ndk`, and `libclang` (`LIBCLANG_PATH`). With `ANDROID_NDK_HOME` and `JAVA_HOME` set:
 

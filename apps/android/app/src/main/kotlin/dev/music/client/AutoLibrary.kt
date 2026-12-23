@@ -52,7 +52,12 @@ class AutoLibrary(private val app: MusicApp) {
         LIKED -> symbol(LIKED, "Liked Songs", R.drawable.car_heart)
         HISTORY -> symbol(HISTORY, "Recently played", R.drawable.car_recent)
         ALBUMS -> symbol(ALBUMS, "Albums", R.drawable.car_album)
-        CHAPTERS -> symbol(CHAPTERS, "Chapters", R.drawable.car_list)
+        CHAPTERS -> symbol(CHAPTERS, "Chapters", R.drawable.car_list, "Browse")
+        ALL_BOOKS -> symbol(ALL_BOOKS, "All books", R.drawable.car_books, "Browse")
+        AUTHORS -> symbol(AUTHORS, "Authors", R.drawable.car_person, "Browse")
+        SERIES -> symbol(SERIES, "Series", R.drawable.car_library, "Browse")
+        HERE -> symbol(HERE, "On this phone", R.drawable.car_here, "Browse")
+        DONE -> symbol(DONE, "Finished", R.drawable.car_done, "Browse")
         OWN_LIKED -> symbol(OWN_LIKED, "Liked", R.drawable.car_heart)
         OWN_ALBUMS -> symbol(OWN_ALBUMS, "Albums", R.drawable.car_album)
         OWN_ARTISTS -> symbol(OWN_ARTISTS, "Artists", R.drawable.car_person)
@@ -70,11 +75,29 @@ class AutoLibrary(private val app: MusicApp) {
                 core.playlistsCached().map { playlist(it, "Playlists") }
             parent == ALBUMS -> core.savedAlbumsCached().map { album(it) }
             parent == BOOKS -> {
-                val all = books()
-                listOfNotNull(place(CHAPTERS).takeIf { all.any { !it.finished } }) + all.filter { it.begun() }.map { book(it, "Continue listening") } +
-                    all.filter { !it.begun() && !it.finished }.map { book(it, "Not started") } + all.filter { it.finished }.map { book(it, "Finished") }
+                // What is being read is one touch away; everything else is a short way through names, never one long page of covers.
+                val all = books(); val begun = all.filter { it.begun() }
+                begun.take(SHORT).map { book(it, "Continue listening") } + listOfNotNull(
+                    CHAPTERS.takeIf { begun.isNotEmpty() }, ALL_BOOKS, AUTHORS.takeIf { all.any { it.authors.isNotEmpty() } }, SERIES.takeIf { all.any { it.inSeries.isNotEmpty() } },
+                    HERE.takeIf { all.any { it.kept } }, DONE.takeIf { all.any { it.finished } },
+                ).map { place(it)!! }
             }
-            parent == CHAPTERS -> books().filter { !it.finished }.map { entry("$CH$SEP${it.id}", it.title, it.author, it.coverUrl, open = true) }
+            // In the order of the alphabet, so the car can offer its letters to jump to.
+            parent == ALL_BOOKS -> BookView(sort = BookSort.Title).books(books()).map { book(it) }
+            parent == HERE -> BookView(Which.Here, sort = BookSort.Title).books(books()).filter { it.kept }.map { book(it) }
+            parent == DONE -> BookView(Which.Finished, sort = BookSort.Title).books(books()).map { book(it) }
+            parent == AUTHORS || parent == SERIES -> (if (parent == AUTHORS) BookBy.Author else BookBy.Series).let { by ->
+                BookView(by = by).groups(books()).map { entry("$BY$SEP$by$SEP${Uri.encode(it.name)}", it.name, if (it.count == 1) "1 book" else "${it.count} books", it.cover, open = true, extras = lines()) }
+            }
+            parent.startsWith("$BY$SEP") -> {
+                val by = BookBy.valueOf(parent.split(SEP)[1]); val name = Uri.decode(parent.substringAfterLast(SEP))
+                BookView(by = by, one = name, sort = BookSort.Title).books(books()).map { b ->
+                    val n = if (by == BookBy.Series) b.inSeries.firstOrNull { it.name == name }?.number else null
+                    book(b, sub = n?.let { "Book ${if (it % 1.0 == 0.0) it.toLong().toString() else it.toString()} · ${b.state()}" })
+                }
+            }
+            // The chapters of the one book that is being read, or first which book.
+            parent == CHAPTERS -> books().filter { it.begun() }.let { l -> if (l.size == 1) chapters(l[0].id) else l.map { entry("$CH$SEP${it.id}", it.title, it.state(), it.coverUrl, open = true, extras = lines()) } }
             parent.startsWith("$CH$SEP") -> chapters(parent.substringAfter(SEP))
             parent == LOCAL -> listOf(shuffleItem(OWN_SONGS, "Shuffle all")) + listOfNotNull(OWN_ALBUMS, OWN_ARTISTS, OWN_SONGS, FOLDERS, OWN_LIKED.takeIf { core.localLiked().isNotEmpty() }).map { place(it)!! } +
                 core.localPlaylists().map { playlist(it, "Playlists") }
@@ -289,7 +312,10 @@ class AutoLibrary(private val app: MusicApp) {
         ).build()
     }
     /** A line with a drawn symbol instead of a cover. */
-    private fun symbol(id: String, title: String, icon: Int) = entry(id, title, open = true, icon = icon, extras = Bundle().apply { putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_CATEGORY_LIST_ITEM) })
+    private fun symbol(id: String, title: String, icon: Int, group: String? = null) = entry(id, title, open = true, icon = icon, group = group, extras = Bundle().apply { putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_CATEGORY_LIST_ITEM) })
+
+    /** Names to read, not covers to search through. */
+    private fun lines() = Bundle().apply { putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_SINGLE_ITEM, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM) }
 
     private fun playlist(p: Playlist, group: String? = null) = entry("$PL$SEP${p.id}", p.title, p.trackCount?.let { songs(it.toLong()) }, p.thumbnailUrl, open = true, group = group)
     private fun album(a: Album, group: String? = null) = entry("$AL$SEP${a.id}", a.title, a.artistName, a.coverUrl, open = true, group = group)
@@ -302,8 +328,8 @@ class AutoLibrary(private val app: MusicApp) {
         putInt(MediaConstants.EXTRAS_KEY_COMPLETION_STATUS, if (part >= 1) MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_FULLY_PLAYED else if (part > 0) MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_PARTIALLY_PLAYED else MediaConstants.EXTRAS_VALUE_COMPLETION_STATUS_NOT_PLAYED)
         if (part > 0 && part < 1) putDouble(MediaConstants.EXTRAS_KEY_COMPLETION_PERCENTAGE, part)
     }
-    private fun book(b: Book, group: String? = null) = entry(
-        "$BK$SEP${b.id}", b.title, if (b.begun()) b.state() else b.author, b.coverUrl, group = group, type = MediaMetadata.MEDIA_TYPE_AUDIO_BOOK,
+    private fun book(b: Book, group: String? = null, sub: String? = null) = entry(
+        "$BK$SEP${b.id}", b.title, sub ?: if (b.begun()) b.state() else b.author, b.coverUrl, group = group, type = MediaMetadata.MEDIA_TYPE_AUDIO_BOOK,
         extras = progress(if (b.finished) 1.0 else if (b.durationMs > 0u) b.atMs.toDouble() / b.durationMs.toDouble() else 0.0),
     )
     private fun Book.meta() = book(this).mediaMetadata.buildUpon()
@@ -323,6 +349,12 @@ class AutoLibrary(private val app: MusicApp) {
         const val ALBUMS = "albums"
         const val SEARCH = "search"
         const val CHAPTERS = "chapters"
+        const val ALL_BOOKS = "allbooks"
+        const val AUTHORS = "authors"
+        const val SERIES = "series"
+        const val HERE = "herebooks"
+        const val DONE = "donebooks"
+        const val BY = "by"
         const val OWN_LIKED = "ownliked"
         const val OWN_ALBUMS = "ownalbums"
         const val OWN_ARTISTS = "ownartists"

@@ -163,9 +163,18 @@ class CarTest {
         val seen = bg { walk(library) }
         println("play book car menus ${seen.map { (k, v) -> "${k.take(24)}: ${v.map { it.mediaMetadata.title }}" }}")
         assertTrue(seen.getValue(AutoLibrary.ROOT).any { it.mediaId == AutoLibrary.BOOKS })
-        val chapters = seen.getValue("ch|${a.id}")
+        val chapters = seen.getValue(AutoLibrary.CHAPTERS)
         assertEquals(5, chapters.size)
         assertEquals(50_000L.let { bg { app.core.bookPage(a.id) }.chapters[2].startMs.toLong() }, bg { runBlocking { library.resolvePlay(chapters[3]) } }!!.atMs)
+        // What is being read first, then short ways to everything else.
+        val page = seen.getValue(AutoLibrary.BOOKS)
+        assertEquals("bk|${a.id}", page[0].mediaId); assertTrue("${page.size} lines", page.size <= 8 + 6)
+        val all = bg { app.core.books() }
+        fun names(id: String) = seen.getValue(id).map { it.mediaMetadata.title.toString() }
+        assertEquals(all.map { it.title }.sortedWith(java.text.Collator.getInstance()), names(AutoLibrary.ALL_BOOKS))
+        assertEquals(all.flatMap { it.authors }.toSet(), names(AutoLibrary.AUTHORS).toSet())
+        for (l in seen.getValue(AutoLibrary.AUTHORS)) assertEquals(all.filter { b -> l.mediaMetadata.title.toString() in b.authors }.map { it.title }.toSet(), names(l.mediaId).toSet())
+        if (all.any { it.inSeries.isNotEmpty() }) println("play book car series ${seen.getValue(AutoLibrary.SERIES).map { s -> s.mediaMetadata.title to seen.getValue(s.mediaId).map { "${it.mediaMetadata.title} (${it.mediaMetadata.subtitle})" } }}")
         val cover = seen.getValue(AutoLibrary.BOOKS).first { it.mediaId == "bk|${a.id}" }.mediaMetadata.artworkUri!!
         assertTrue("no cover", bg { picture(cover) }.width in 1..400)
         fun said(q: String) = bg { runBlocking { library.resolvePlay(MediaItem.Builder().setRequestMetadata(MediaItem.RequestMetadata.Builder().setSearchQuery(q).build()).build()) } }
