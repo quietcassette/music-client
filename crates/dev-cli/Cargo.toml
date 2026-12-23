@@ -1,0 +1,15 @@
+[package]
+name = "dev-cli"
+description = "Development-only smoke-test CLI for the shared core. Never shipped in installers."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "music-dev"
+path = "src/main.rs"
+
+[dependencies]
+core = { path = "../core" }
+tokio = { version = "1", features = ["rt", "macros"] }

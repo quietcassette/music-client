@@ -1,0 +1,14 @@
+<svg viewBox="0 0 96 96" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="sleeve" x2=".8" y2="1">
+      <stop stop-color="#604450"/><stop offset="1" stop-color="#281e29"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#sleeve)" d="M0 0h96v96H0z"/>
+  <circle fill="#19171e" cx="48" cy="48" r="34"/>
+  <g fill="none" stroke="#ffffff18">
+    <circle cx="48" cy="48" r="29"/><circle cx="48" cy="48" r="25"/><circle cx="48" cy="48" r="21"/>
+  </g>
+  <circle fill="#e7acb8" cx="48" cy="48" r="12"/>
+  <circle fill="#19171e" cx="48" cy="48" r="3"/>
+</svg>

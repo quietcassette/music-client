@@ -1,0 +1,36 @@
+[package]
+name = "music-android-ffi"
+description = "UniFFI bridge exposing music_core to the Android app (arm64-v8a). No Windows-only dependencies."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+name = "music_android"
+crate-type = ["cdylib", "lib"]
+
+[features]
+# Only for generating Kotlin bindings (`uniffi-bindgen`); never part of the shipped library.
+cli = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["cli"]
+
+[dependencies]
+# rustls: the NDK target has no OpenSSL. Windows keeps its OS TLS stack.
+music_core = { package = "core", path = "../core", default-features = false, features = ["tls-rustls"] }
+uniffi = "0.33"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+thiserror = "2"
+url = "2"
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
+
+# rquickjs-sys (pulled in by rustypipe) ships no pre-generated bindings for aarch64-linux-android;
+# generate them with bindgen (libclang from the NDK). See docs/decisions.md.
+[target.'cfg(target_os = "android")'.dependencies]
+rquickjs = { version = "0.15", features = ["bindgen"] }

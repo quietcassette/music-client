@@ -1,0 +1,22 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "mini",
+  "description": "Mini-player window: player state events, transport and the lyric line",
+  "windows": ["mini"],
+  "permissions": [
+    "core:event:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-set-always-on-top",
+    "core:window:allow-is-always-on-top",
+    "allow-player-state",
+    "allow-transport",
+    "allow-seek",
+    "allow-set-volume",
+    "allow-ui-state-get",
+    "allow-track-lyrics",
+    "allow-track-lyrics-timed",
+    "allow-audio-fx-get",
+    "allow-mini-close",
+    "allow-mini-expand"
+  ]
+}

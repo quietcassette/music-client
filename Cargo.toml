@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/dev-cli", "crates/android-ffi", "apps/windows/src-tauri"]
+
+[workspace.package]
+version = "0.3.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[patch.crates-io]
+rustypipe = { path = "third_party/rustypipe" }
+
+# Test builds had grown to 147 GB: keep line numbers for errors in our own code, no debugger data for the libraries.
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+lto = true
+strip = true
+codegen-units = 1

@@ -1,0 +1,60 @@
+[package]
+name = "music-windows"
+description = "Windows frontend backend: libmpv engine, cache, SMTC, tray"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[lib]
+name = "music_windows"
+path = "src/lib.rs"
+
+[[bin]]
+name = "music-windows"
+path = "src/main.rs"
+
+[features]
+default = ["custom-protocol"]
+# Embeds the built Svelte dist (what `tauri build` enables).
+custom-protocol = ["tauri/custom-protocol"]
+# In-process verification scenarios (MUSIC_SELFTEST=offline|live). Never enabled in releases.
+selftest = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+base64 = "0.23"
+music_core = { package = "core", path = "../../../crates/core" }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+libmpv2 = { version = "7.0.1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+url = "2"
+discord-rich-presence = "1.1.0"
+reqwest = { version = "0.12", default-features = false, features = ["default-tls"] }
+sha2 = "0.11"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+  "Foundation",
+  "Media",
+  "Storage_Streams",
+  "Win32_Foundation",
+  "Win32_System_IO",
+  "Win32_System_LibraryLoader",
+  "Win32_System_WinRT",
+  "Win32_Graphics_Gdi",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_System_Com",
+] }

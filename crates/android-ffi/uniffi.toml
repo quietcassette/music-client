@@ -1,0 +1,4 @@
+# minSdk 26: avoid java.lang.ref.Cleaner (API 33) and Reference.reachabilityFence (API 28).
+[bindings.kotlin]
+android = true
+android_cleaner = true

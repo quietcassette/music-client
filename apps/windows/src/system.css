@@ -1,0 +1,154 @@
+/* One look for the whole app, taken from Theater. Everything visible uses these values and parts; a screen that needs something
+   else changes it here, for every screen.
+
+   Text:    five sizes (--t1 page, --t2 section, --t3 item, --t4 detail, --t5 small) plus --t0 for a cover's title. Weights 400, 600, 700.
+   Corners: --r-s for small covers and rows, --r for covers and floating panels, round for buttons.
+   Colour:  white in three strengths over the cover-coloured backdrop, two fills, one accent (--highlight). No boxes around content.
+   Parts:   .btn  .btn.main  .ib  .tabs  .seg  .field  .cover  .float  .empty */
+:root:root {
+  --ink: #fff; --ink-2: #ffffffb0; --ink-3: #ffffff8c;
+  --tone: #ffffff14; --tone-2: #ffffff26; --hair: #ffffff1a;
+  --float: #1c181f; --on-white: #161217;
+  --r-s: 7px; --r: 13px;
+  --t0: clamp(2rem, 4.2cqi, 3.3rem); --t1: 1.8rem; --t2: 1.25rem; --t3: .95rem; --t4: .86rem; --t5: .77rem;
+  --gut: clamp(18px, 2.7vw, 40px);
+  --shade: 0 10px 34px #0006;
+
+  --foreground: var(--ink); --muted: var(--tone); --muted-foreground: var(--ink-2); --secondary: var(--tone); --secondary-foreground: var(--ink);
+  --card: var(--tone); --card-foreground: var(--ink); --popover: var(--float); --popover-foreground: var(--ink);
+  --border: var(--hair); --input: var(--hair); --sidebar: transparent; --sidebar-foreground: var(--ink); --sidebar-accent: var(--tone);
+  --surface: transparent; --surface-raised: var(--tone); --surface-hover: var(--tone); --text-secondary: var(--ink-2); --text-muted: var(--ink-2); --dim: var(--ink-2); --soft: var(--tone);
+  --font-sans: 'IBM Plex Sans Variable', system-ui, sans-serif; --font-heading: var(--font-sans); --font-head: var(--font-sans);
+  --radius: .45rem;
+}
+
+body { background: color-mix(in oklab, var(--background) 45%, #0b090d); color: var(--ink); font-size: var(--t3); }
+:is(h1, h2, h3) { color: var(--ink); text-wrap: balance; }
+h3::before { display: none; }
+
+/* ---- text ---- */
+.page h1, .t1 { margin: 0; font-size: var(--t1); font-weight: 700; line-height: 1.15; letter-spacing: -.035em; }
+.page h2, .page h3, .t2 { margin: 0; font-size: var(--t2); font-weight: 700; line-height: 1.25; letter-spacing: -.025em; }
+.t4 { font-size: var(--t4); color: var(--ink-2); }
+.page p, .note, .s { font-size: var(--t4); color: var(--ink-2); }
+.page p b { color: var(--ink); }
+.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- buttons: one white one for the main action, quiet ones for the rest, round ones for icons ---- */
+.btn, button.action, .retry button, .notice button, button:not([data-slot]), [data-slot=button]:not([data-size^=icon]) {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 8px; height: 38px; min-height: 0; padding: 0 17px; border: 0; border-radius: 99px;
+  background: var(--tone); color: var(--ink); box-shadow: none; font: inherit; font-size: var(--t4); font-weight: 600; letter-spacing: 0; white-space: nowrap; cursor: pointer; transition: background var(--motion-fast), opacity var(--motion-fast), scale var(--motion-fast) var(--ease-out);
+}
+:is(.btn, .retry button, .notice button, button:not([data-slot]), [data-slot=button]:not([data-size^=icon])):hover:not(:disabled) { background: var(--tone-2); }
+:is(.btn.main, button.action, button:not([data-slot]).primary, [data-slot=button][data-variant=default]) { background: #fff; color: var(--on-white); }
+:is(.btn.main, button.action, button:not([data-slot]).primary, [data-slot=button][data-variant=default]):hover:not(:disabled) { background: #ffffffe0; opacity: 1; }
+:is(.btn, button.action, button:not([data-slot]), [data-slot=button]):disabled { opacity: .45; cursor: default; }
+button:not([data-slot]):active:not(:disabled) { transform: none; }
+.ib, button:not([data-slot]).icon, [data-slot=button][data-size^=icon] {
+  display: grid; flex: none; place-items: center; width: 40px; min-width: 0; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--ink-2); cursor: pointer; transition: background var(--motion-fast), color var(--motion-fast), scale var(--motion-fast) var(--ease-out);
+}
+:is(.ib, button:not([data-slot]).icon, [data-slot=button][data-size^=icon]):hover:not(:disabled) { background: var(--tone); color: var(--ink); }
+:is(.ib, button:not([data-slot]).icon).on, :is(.ib, button:not([data-slot]).icon).liked { background: none; color: var(--highlight); }
+.ib.sm { width: 32px; height: 32px; }
+.ib:disabled { opacity: .35; cursor: default; }
+.link, button.link, button:not([data-slot]).link { display: inline; height: auto; padding: 0; border-radius: 0; background: none; color: var(--ink-2); font-size: var(--t4); font-weight: 600; text-decoration: none; cursor: pointer; }
+:is(.link, button.link):hover:not(:disabled) { background: none; color: var(--ink); }
+
+/* ---- places (tabs) and choices (segments) ---- */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px 24px; }
+.tabs > button { position: relative; padding: 8px 0; font-size: var(--t3); font-weight: 600; color: var(--ink-2); white-space: nowrap; cursor: pointer; transition: color var(--motion-fast); }
+.tabs > button:hover, .tabs > [aria-selected=true], .tabs > [aria-pressed=true] { color: var(--ink); }
+.tabs > :is([aria-selected=true], [aria-pressed=true])::after { content: ""; position: absolute; inset: auto 0 1px; height: 3px; border-radius: 3px; background: var(--highlight); }
+.seg, [data-slot=tabs-list] { display: inline-flex; flex-wrap: wrap; align-self: flex-start; gap: 2px; width: auto; height: auto; max-width: 100%; padding: 3px; border-radius: 22px; background: var(--tone); }
+.seg button, .seg button:not([data-slot]), [data-slot=tabs-trigger] { flex: none; height: 30px; padding: 0 13px; border: 0; border-radius: 20px; background: none; box-shadow: none; color: var(--ink-2); font-size: var(--t4); font-weight: 600; cursor: pointer; }
+.seg button:hover, [data-slot=tabs-trigger]:hover { color: var(--ink); }
+.seg button.on, .seg button:not([data-slot]).on, .seg button:not([data-slot]).on:hover:not(:disabled), .seg [aria-pressed=true], [data-slot=tabs-trigger][data-state=active] { background: #fff !important; color: var(--on-white) !important; }
+
+/* ---- fields ---- */
+.field, input:is([type=text], [type=search], [type=password]), textarea, [data-slot=input] { height: 38px; padding: 0 15px; border: 0; border-radius: 20px; outline: 0; background: var(--tone); color: var(--ink); box-shadow: none; font: inherit; font-size: var(--t4); }
+textarea { height: auto; padding: 11px 15px; border-radius: var(--r); }
+:is(.field, input:is([type=text], [type=search], [type=password]), textarea, [data-slot=input]):focus { border: 0; outline: 0; background: var(--tone-2); box-shadow: none; }
+::placeholder { color: var(--ink-3); opacity: 1; }
+[data-slot=switch][data-state=checked] { background: var(--highlight); }
+[data-slot=switch][data-state=checked] > * { background: var(--on-white); }
+[data-slot=switch][data-state=unchecked] { background: var(--tone-2); }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 4px; background: linear-gradient(to right, var(--fill, var(--highlight)) calc(var(--p) * 1%), #ffffff3d 0); }
+input[type=range] { --fill: var(--highlight); }
+input[type=range]::-webkit-slider-thumb { width: 13px; height: 13px; margin-top: -4.5px; background: #fff; }
+
+/* ---- covers ---- */
+.cover { position: relative; display: block; flex: none; overflow: hidden; border-radius: var(--r); background: var(--tone); }
+.cover.s { border-radius: var(--r-s); }
+.cover.round { border-radius: 50%; }
+.cover > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* These thumbnails are 16:9 pictures inside a 4:3 image with black bars. */
+.cover > img:is([src*="/hqdefault"], [src*="/sddefault"], [src*="/default.jpg"]) { transform: scale(1.34); }
+.cover > .none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-3); }
+.liked-art { background: linear-gradient(145deg, color-mix(in oklab, var(--highlight), #fff 12%), color-mix(in oklab, var(--highlight), #1a0f1c 55%)); color: #fff; }
+
+/* ---- things that float above a page ---- */
+.float, [data-slot=popover-content], [data-slot=select-content], [data-slot=dialog-content], [data-slot=alert-dialog-content], [data-slot=tooltip-content] { border: 0; border-radius: var(--r); background: var(--float); color: var(--ink); box-shadow: 0 0 0 1px var(--hair), 0 20px 60px #000a; }
+
+/* ---- pages ---- */
+/* Pages and lists fade out where they meet the control bar. */
+.content { background: none; mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
+.content .page:not(.x) { flex: 1; overflow-y: auto; padding: 0 var(--gut) 36px; }
+.content .page:not(.x)::before { height: 18px; }
+.page > * { max-width: 1500px; }
+.media-grid { gap: 20px 18px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.6rem), 1fr)); }
+.empty { display: grid; justify-items: start; gap: 12px; padding: 18px 0; }
+.retry, .notice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 14px 0; padding: 0; border-radius: 0; background: none; font-size: var(--t4); color: var(--ink-2); }
+.skel { background: var(--tone); border-radius: var(--r); animation: breath 900ms ease-in-out infinite alternate; }
+.hero-skel { height: 200px; border-radius: var(--r); }
+.banner { background: none; color: var(--ink); padding: 4px var(--gut); font-size: var(--t4); }
+.shell { position: relative; isolation: isolate; }
+.rightp > aside, .right-drawer.overlay { background: #0000002e; border: 0; }
+.right-drawer.overlay { background: var(--float); box-shadow: -18px 0 60px #0009; }
+.right-drawer.overlay > aside { background: none; }
+.right-drawer.overlay > aside + aside { border: 0; }
+::-webkit-scrollbar-thumb { background: #ffffff2e; border: 3px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: none; }
+:where(button, a, input, select, [tabindex]):focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
+
+/* A tile is a plain word on a quiet fill: moods and genres. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: 10px; }
+.tile { height: 64px; padding: 0 18px; border-radius: var(--r); background: var(--tone); font-size: var(--t3); font-weight: 600; text-align: left; transition: background var(--motion-fast), scale var(--motion-fast) var(--ease-out); }
+.tile:hover { background: var(--tone-2); }
+/* Utility classes that used to shout. */
+.uppercase { text-transform: none; }
+.tracking-wider, .tracking-widest, .tracking-wide { letter-spacing: 0; }
+/* Theater lies on the same backdrop, so the page under it steps aside. */
+.pane > :is(.left, .content) { transition: opacity var(--motion-slow) var(--ease-out), visibility 0s; }
+.in-theater .pane > :is(.left, .content) { visibility: hidden; opacity: 0; transition-duration: var(--motion-fast), 0s; transition-delay: 0s, var(--motion-fast); }
+[data-slot=slider-range] { background: var(--highlight); }
+[data-slot=slider-track] { height: 4px; background: #ffffff3d; }
+[data-slot=slider-thumb] { width: 13px; height: 13px; border: 0; background: #fff; }
+
+/* ---- movement ---- */
+/* Lengths and curve are in app.css; "Reduced" in the settings and Windows' own switch turn all of it off. Only opacity, transform and
+   colour move, never a width: the page would be laid out again for every frame. */
+@keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
+@keyframes side { from { opacity: 0; transform: translateX(22px); } }
+@keyframes pop { from { opacity: 0; transform: translateY(var(--from, 6px)) scale(.98); } }
+@keyframes show { from { opacity: 0; } }
+@keyframes breath { to { opacity: .45; } }
+.content .page:not(.x) { animation: arrive var(--motion-normal) var(--ease-out); }
+.rightp > aside { animation: side var(--motion-normal) var(--ease-out); }
+.float { animation: pop var(--motion-fast) var(--ease-out); }
+dialog::backdrop, .drawer-scrim { animation: show var(--motion-normal) var(--ease-out); }
+:is([data-slot=dialog-content], [data-slot=dialog-overlay], [data-slot=alert-dialog-content], [data-slot=alert-dialog-overlay]) { animation-duration: var(--motion-normal); animation-timing-function: var(--ease-out); }
+:is(.btn, button.action, [data-slot=button]:not([data-size^=icon]), .tile):active:not(:disabled) { scale: .96; }
+:is(.ib, [data-slot=button][data-size^=icon]):active:not(:disabled) { scale: .88; }
+input[type=range]::-webkit-slider-thumb { transition: opacity var(--motion-fast), scale var(--motion-fast) var(--ease-out); }
+input[type=range]:active::-webkit-slider-thumb { scale: 1.3; }
+
+/* The mark of a row of words glides from one to the next. It is tied to the chosen one, so it needs no script and no measuring. */
+@supports (anchor-scope: --mark) {
+  .tabs, .seg, [data-slot=tabs-list] { position: relative; anchor-scope: --mark; }
+  .tabs > :is([aria-selected=true], [aria-pressed=true]), .seg > :is(.on, [aria-pressed=true]), [data-slot=tabs-list] > [data-state=active] { anchor-name: --mark; }
+  .tabs > :is([aria-selected=true], [aria-pressed=true])::after { content: none; }
+  .tabs:has(> :is([aria-selected=true], [aria-pressed=true]))::after { content: ""; position: absolute; position-anchor: --mark; left: anchor(left); right: anchor(right); top: calc(anchor(bottom) - 4px); height: 3px; border-radius: 3px; background: var(--highlight); pointer-events: none; transition: left var(--motion-normal) var(--ease-out), right var(--motion-normal) var(--ease-out); }
+  .seg > *, [data-slot=tabs-list] > * { position: relative; z-index: 1; transition: color var(--motion-normal); }
+  .seg > button:is(.on, .on:not([data-slot]), .on:not([data-slot]):hover:not(:disabled), [aria-pressed=true]), [data-slot=tabs-list] > [data-slot=tabs-trigger][data-state=active] { background: none !important; }
+  :is(.seg:has(> :is(.on, [aria-pressed=true])), [data-slot=tabs-list]:has(> [data-state=active]))::before { content: ""; position: absolute; z-index: 0; position-anchor: --mark; inset: anchor(top) anchor(right) anchor(bottom) anchor(left); border-radius: 20px; background: #fff; pointer-events: none; transition: left var(--motion-normal) var(--ease-out), right var(--motion-normal) var(--ease-out); }
+}
