@@ -1,8 +1,6 @@
 package dev.music.client
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import uniffi.music_android.Book
 import uniffi.music_android.SeriesPart
@@ -16,15 +14,21 @@ class BookListTest {
         book("Ten", "Ada Writer, Ben Author", "Kim", "Roads", 10.0, 1), book("Two", "Ada Writer", "Sam", "Roads", 2.0, 5, at = 10), book("Unnumbered", "Ada Writer", "Sam", "Roads", null, 2),
         book("Half", "Ada Writer", "Sam", "Roads", 0.5, 3, finished = true), book("Éclair", "Zoë Müller", "Kim", added = 4), book("Don’t Go", "J.R.R. Someone", "Kim", added = 0),
     )
-    private fun BookView.names() = of(all).map { it.title }
+    private fun BookView.names() = books(all).map { it.title }
 
-    @Test fun aSeriesIsInItsOwnOrder() = assertEquals(listOf("Half", "Two", "Ten", "Unnumbered"), BookView(sort = BookSort.Title).with(BookBy.Series, "Roads").names())
+    @Test fun aSeriesIsInItsOwnOrder() = assertEquals(listOf("Half", "Two", "Ten", "Unnumbered"), BookView(sort = BookSort.Title).to(BookBy.Series, "Roads").names())
 
-    @Test fun choicesNarrowEachOther() {
-        assertEquals(listOf("Ten"), BookView().with(BookBy.Author, "Ben Author").names())
-        assertEquals(listOf("Ten"), BookView().with(BookBy.Author, "Ada Writer").with(BookBy.Narrator, "Kim").names())
-        assertEquals(listOf("Two"), BookView(Which.Begun).with(BookBy.Author, "Ada Writer").names())
-        val v = BookView().with(BookBy.Author, "Ben Author"); assertTrue(v.narrowed); assertFalse(v.with(BookBy.Author, null).narrowed)
+    @Test fun aViewShowsItsGroupsThenTheBooksOfOne() {
+        fun BookView.shown() = groups(all).map { it.name to it.count }
+        assertEquals(listOf("Roads" to 4), BookView().to(BookBy.Series).shown())
+        assertEquals("the cover of the first", "Half", BookView().to(BookBy.Series).groups(all.map { it.copy(coverUrl = it.title) }).single().cover)
+        assertEquals(listOf("Ada Writer" to 4, "Ben Author" to 1, "J.R.R. Someone" to 1, "Zoë Müller" to 1), BookView().to(BookBy.Author).shown())
+        assertEquals(listOf("Zoë Müller" to 1), BookView().to(BookBy.Author).copy(words = "zoe").shown())
+        assertEquals("only what the tab has", listOf("Ada Writer" to 1), BookView(Which.Begun).to(BookBy.Author).shown())
+        assertEquals(emptyList<String>(), BookView().to(BookBy.Author).names())
+        assertEquals(listOf("Ten"), BookView().to(BookBy.Author, "Ben Author").names())
+        assertEquals(listOf("Two"), BookView(Which.Begun).to(BookBy.Narrator, "Sam").names())
+        assertEquals("", BookView(words = "x").to(BookBy.Series).words)
     }
 
     @Test fun wordsAreFoundAsTyped() {
@@ -37,6 +41,5 @@ class BookListTest {
         assertEquals(listOf("Don’t Go", "Éclair", "Half", "Ten", "Two", "Unnumbered"), BookView(sort = BookSort.Title).names())
         assertEquals(listOf("Two", "Éclair", "Half", "Unnumbered", "Ten", "Don’t Go"), BookView(sort = BookSort.Added).names())
         assertEquals("Éclair", BookView(sort = BookSort.Author).names().last())
-        assertEquals(listOf("Ada Writer" to 4, "Ben Author" to 1, "J.R.R. Someone" to 1, "Zoë Müller" to 1), choices(all, BookBy.Author))
     }
 }

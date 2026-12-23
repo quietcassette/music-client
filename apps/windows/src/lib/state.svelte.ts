@@ -56,8 +56,8 @@ export const searchEl = { el: null as HTMLInputElement | null };
 
 // ---- navigation (restored on every window creation, spec 20.2) -----------------------------
 
-const back: Loc[] = [];
-const fwd: Loc[] = [];
+const back = $state<Loc[]>([]);
+const fwd = $state<Loc[]>([]);
 
 /** Names of mood/genre buttons, so the mood page can show a title for an id. */
 export const moodNames: Record<string, string> = {};

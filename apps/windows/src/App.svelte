@@ -209,7 +209,7 @@
         {:else if ui.loc.view === "album"}<Album id={ui.loc.id!} />
         {:else if ui.loc.view === "artist"}<Artist id={ui.loc.id!} />
         {:else if ui.loc.view === "mood"}{#await import("./lib/views/Mood.svelte") then m}<m.default id={ui.loc.id!} />{/await}
-        {:else if ui.loc.view === "books"}{#await import("./lib/views/Books.svelte") then m}<m.default />{/await}
+        {:else if ui.loc.view === "books"}{#await import("./lib/views/Books.svelte") then m}<m.default at={ui.loc.id} />{/await}
         {:else if ui.loc.view === "book"}{#await import("./lib/views/Book.svelte") then m}<m.default id={ui.loc.id!} />{/await}
         {:else if ui.loc.view === "local"}{#await import("./lib/views/Local.svelte") then m}<m.default />{/await}
         {:else if ui.loc.view === "stats"}{#await import("./lib/views/Stats.svelte") then m}<m.default />{/await}

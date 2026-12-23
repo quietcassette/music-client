@@ -256,7 +256,7 @@ class ScreensTest {
         fun bg(f: () -> Unit) { val t = Thread(f).apply { start() }; wait(8000) { !t.isAlive } }
         bg { core.bookPlay(a, 52_000u); core.reportProgress(core.queueView().currentEntry!!, core.currentGeneration(), 52_000u, null); core.bookDownload(vm.books.value.first { it.id != a }.id) }
         vm.refreshBooks(true); wait(1500); shot("b2-list", 500)
-        if (vm.books.value.size > 2) { vm.booksOf(BookBy.Series, "Roads"); shot("b2-series", 600); vm.bookList.value = BookView(words = "zoe"); shot("b2-words", 600); vm.bookList.value = BookView() }
+        if (vm.books.value.size > 2) { vm.bookList.value = BookView().to(BookBy.Series); shot("b2-allseries", 600); vm.bookList.value = BookView().to(BookBy.Author); shot("b2-authors", 600); vm.booksOf(BookBy.Series, "Roads"); shot("b2-series", 600); vm.bookList.value = BookView(words = "zoe"); shot("b2-words", 600); vm.bookList.value = BookView() }
         vm.push(Dest.BookDetail(a)); wait(3000) { vm.bookView.value?.second is Load.Ready }; shot("b3-book", 400)
         (act.application as MusicApp).refreshQueueBg(); wait(4000) { vm.nowBook.value != null }
         vm.playback.show(NowPlaying(title = "x", playing = false, connected = true), Progress(52_000, 90_000))

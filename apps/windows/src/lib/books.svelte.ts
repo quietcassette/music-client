@@ -12,7 +12,6 @@ export function bookOf(track: string | null | undefined): [string, number] | nul
 
 export type BookPick = "author" | "series" | "narrator";
 export type BookSort = "heard" | "title" | "author" | "added";
-const NONE: Record<BookPick, string> = { author: "", series: "", narrator: "" };
 
 export const books = $state({
   s: null as BooksStatus | null,
@@ -25,7 +24,6 @@ export const books = $state({
   which: "all" as "all" | "begun" | "here" | "finished",
   /** What the page shows of them. Empty = all. */
   words: "",
-  pick: { ...NONE },
   sort: "heard" as BookSort,
   busy: false,
 });
@@ -88,28 +86,31 @@ const hasWords = (b: Book, w: string[]) => { const all = plain(`${b.title} ${b.a
 export const findBooks = (q: string, n: number) => { const w = wordsOf(q); return w.join("").length < 2 ? [] : books.all.filter((b) => hasWords(b, w)).slice(0, n); };
 
 const valuesOf = (b: Book, k: BookPick) => (k === "author" ? b.authors : k === "narrator" ? b.narrators : b.in_series.map((s) => s.name));
-/** What there is to choose from, with the number of books. */
-export function choicesOf(k: BookPick): [string, number][] {
-  const n = new Map<string, number>();
-  for (const b of books.all) for (const v of new Set(valuesOf(b, k))) n.set(v, (n.get(v) ?? 0) + 1);
-  return [...n].sort((a, b) => a[0].localeCompare(b[0]));
+const inTab = (b: Book) => books.which === "all" || (books.which === "begun" ? begun(b) : books.which === "here" ? b.kept || b.loading !== null : b.finished);
+/** The series, authors or narrators of the books in this tab: name, cover of the first book, number of books. */
+export function shownGroups(by: BookPick): { name: string; cover: string; n: number }[] {
+  const w = wordsOf(books.words), all = new Map<string, Book[]>();
+  for (const b of books.all) if (inTab(b)) for (const v of new Set(valuesOf(b, by))) if (w.every((x) => plain(v).includes(x))) all.set(v, [...(all.get(v) ?? []), b]);
+  return [...all].map(([name, l]) => ({ name, n: l.length, cover: (by === "series" ? inOrder(l, name) : l)[0].cover_url })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
-/** The books the page shows. A series is in its own order. */
-export function shownBooks(): Book[] {
-  const w = wordsOf(books.words), { author, series, narrator } = books.pick;
-  const list = books.all.filter((b) => (books.which === "all" || (books.which === "begun" ? begun(b) : books.which === "here" ? b.kept || b.loading !== null : b.finished))
-    && (!author || b.authors.includes(author)) && (!narrator || b.narrators.includes(narrator)) && (!series || b.in_series.some((s) => s.name === series)) && hasWords(b, w));
-  const title = (a: Book, b: Book) => a.title.localeCompare(b.title, undefined, { numeric: true });
+const byTitle = (a: Book, b: Book) => a.title.localeCompare(b.title, undefined, { numeric: true });
+function inOrder(l: Book[], series: string): Book[] {
   const place = (b: Book) => b.in_series.find((s) => s.name === series)?.number ?? Infinity;
-  if (series) return list.sort((a, b) => (place(a) === place(b) ? title(a, b) : place(a) - place(b)));
-  if (books.sort === "title") return list.sort(title);
-  if (books.sort === "author") return list.sort((a, b) => a.author.localeCompare(b.author) || title(a, b));
-  if (books.sort === "added") return list.sort((a, b) => b.added - a.added || title(a, b));
+  return [...l].sort((a, b) => (place(a) === place(b) ? byTitle(a, b) : place(a) - place(b)));
+}
+/** The books in this tab, all or those of one series, author or narrator. A series is in its own order. */
+export function shownBooks(by: BookPick | "", one: string): Book[] {
+  const w = wordsOf(books.words);
+  const list = books.all.filter((b) => inTab(b) && (!by || !one || valuesOf(b, by).includes(one)) && hasWords(b, w));
+  if (by === "series" && one) return inOrder(list, one);
+  if (books.sort === "title") return list.sort(byTitle);
+  if (books.sort === "author") return list.sort((a, b) => a.author.localeCompare(b.author) || byTitle(a, b));
+  if (books.sort === "added") return list.sort((a, b) => b.added - a.added || byTitle(a, b));
   return list; // as the backend gives it: heard last, then by title
 }
-/** All books of one author, series or reader. */
-export function booksOf(k: BookPick, v: string) { books.which = "all"; books.words = ""; books.pick = { ...NONE, [k]: v }; go("books"); }
-export function allBooks() { books.which = "all"; books.words = ""; books.pick = { ...NONE }; }
+/** The page of one author, series or narrator. */
+export function booksOf(k: BookPick, v: string) { books.which = "all"; books.words = ""; go("books", `${k}:${v}`); }
+export function allBooks() { books.which = "all"; books.words = ""; }
 const paused = () => player.ps?.status !== "playing" && player.ps?.status !== "buffering";
 /** Between music and book: each goes on at its own place. What was paused stays paused. */
 export function toBook() { const b = lastBook(); if (b) void playBook(b.id, null, paused()); }
