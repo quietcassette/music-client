@@ -23,8 +23,12 @@ pub struct Book {
     pub author: String,
     pub narrator: String,
     pub series: String,
+    pub authors: Vec<String>,
+    pub narrators: Vec<String>,
+    pub in_series: Vec<SeriesPart>,
     pub duration_ms: u64,
     pub size: u64,
+    pub added: i64,
     pub cover_url: String,
     pub at_ms: u64,
     pub finished: bool,
@@ -32,10 +36,16 @@ pub struct Book {
     pub kept: bool,
     pub loading: Option<f32>,
 }
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct SeriesPart {
+    pub name: String,
+    pub number: Option<f64>,
+}
 impl From<b::Book> for Book {
     fn from(x: b::Book) -> Self {
         Self {
-            id: x.id, title: x.title, author: x.author, narrator: x.narrator, series: x.series, duration_ms: x.duration_ms, size: x.size, cover_url: x.cover_url, at_ms: x.at_ms, finished: x.finished, heard: x.heard,
+            id: x.id, title: x.title, author: x.author, narrator: x.narrator, series: x.series, authors: x.authors, narrators: x.narrators,
+            in_series: x.in_series.into_iter().map(|p| SeriesPart { name: p.name, number: p.number }).collect(), duration_ms: x.duration_ms, size: x.size, added: x.added, cover_url: x.cover_url, at_ms: x.at_ms, finished: x.finished, heard: x.heard,
             kept: x.kept, loading: x.loading,
         }
     }

@@ -567,6 +567,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ---- audiobooks ----------------------------------------------------------------------------------------
     val booksStatus = MutableStateFlow<uniffi.music_android.BooksStatus?>(null)
     val books = MutableStateFlow<List<uniffi.music_android.Book>>(emptyList())
+    val bookList = MutableStateFlow(BookView())
+    /** The Audiobooks page with all books of one author, series or reader. */
+    fun booksOf(by: BookBy, name: String) { bookList.value = BookView(by = mapOf(by to name)); stacks[4].value = emptyList(); tab.value = 4 }
     val bookView = MutableStateFlow<Pair<String, Load<uniffi.music_android.BookPage>>?>(null)
     /** The book in the player. */
     val nowBook = MutableStateFlow<uniffi.music_android.BookPage?>(null)

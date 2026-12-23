@@ -51,7 +51,7 @@ private fun LazyListScope.group(title: String, content: @Composable () -> Unit) 
 }
 
 @Composable
-private fun Choice(label: String, note: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+fun Choice(label: String, note: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f).padding(end = 14.dp)) { Line(label, Ui.t3, lines = 2); Line(note, Ui.t4, lines = 4) }
     Toggle(on, onChange)
 }
@@ -68,10 +68,14 @@ fun SettingsPage() {
     val similar by vm.similarOn.collectAsStateWithLifecycle()
     val timed by vm.timedLyrics.collectAsStateWithLifecycle()
     val local by vm.localStatus.collectAsStateWithLifecycle()
+    val app = androidx.compose.ui.platform.LocalContext.current.app
+    // A new version is the first thing on the page; decided when it opens, so that nothing moves under the finger.
+    val updateFirst = remember { app.updates.state.value.let { it is Update.Available || it is Update.Loading || it is Update.Ready } }
     var cookie by remember { mutableStateOf("") }
     var manual by rememberSaveable { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp)) {
         item { PageHead("Settings", back = true) }
+        if (updateFirst) group("Updates") { UpdateSettings() }
         group("Account") {
             val signedIn = auth == AuthStatus.AUTHENTICATED
             Line(
@@ -115,7 +119,8 @@ fun SettingsPage() {
             Btn("Open Local files") { vm.selectTab(3) }
         }
         group("If music stops in the background") { Line("Open Android’s settings for this app and set Battery to Unrestricted.", Ui.t4, lines = 3) }
-        group("About") { Line("Version ${BuildInfo.version(androidx.compose.ui.platform.LocalContext.current)}. Not made by or connected with Google or YouTube.", Ui.t4, lines = 3) }
+        if (!updateFirst) group("Updates") { UpdateSettings() }
+        group("About") { Line("Not made by or connected with Google or YouTube.", Ui.t4, lines = 3) }
     }
 }
 

@@ -354,3 +354,16 @@ fn music_waits_while_a_book_plays() {
     assert!(gen.current() > before, "an answer for the book must not be taken for the song");
     assert!(!add_to_parked(&db, &q, &song(8), false) && !unpark_music(&db, &mut q) && parked_track(&db).is_none());
 }
+
+#[test]
+fn names_and_series_come_apart() {
+    assert_eq!(people("Ada Writer, Ben Author, Ada Writer"), ["Ada Writer", "Ben Author"]);
+    assert_eq!(people("Lee Speaker, Jr., Kim Reader, PhD"), ["Lee Speaker, Jr.", "Kim Reader, PhD"]);
+    assert!(people("").is_empty() && series_parts("").is_empty());
+    let parts = |s| series_parts(s).into_iter().map(|p| (p.name, p.number)).collect::<Vec<_>>();
+    assert_eq!(parts("Roads #1, The Sea, the Sky #2.5"), [("Roads".into(), Some(1.0)), ("The Sea, the Sky".into(), Some(2.5))]);
+    assert_eq!(parts("Before, and After"), [("Before, and After".into(), None)]);
+    assert_eq!(parts("Roads #1-3"), [("Roads".into(), Some(1.0))]);
+    assert_eq!(parts("The #1 Club"), [("The #1 Club".into(), None)]);
+    assert_eq!(parts("Roads #extra"), [("Roads".into(), None)]);
+}

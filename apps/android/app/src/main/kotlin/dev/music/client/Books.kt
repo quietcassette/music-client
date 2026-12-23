@@ -1,5 +1,13 @@
 package dev.music.client
 
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.CollectionsBookmark
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.size
 import android.app.Notification
 import android.app.NotificationChannel
@@ -31,6 +39,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -92,7 +101,39 @@ fun bookOf(track: String?): Pair<String, Int>? {
 /** "5 h 12 min", "12 min", "under a minute" */
 fun span(ms: Long): String { val m = ms / 60_000; return if (m >= 60) "${m / 60} h ${m % 60} min" else if (m > 0) "$m min" else "under a minute" }
 
-fun Book.has(words: String) = words.trim().split(' ').all { w -> "$title $author $series $narrator".contains(w, ignoreCase = true) }
+/** Letters as they are typed: without accents, dots and apostrophes. */
+private fun plain(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(Regex("[\\u0300-\\u036f.'’]"), "").lowercase()
+fun Book.has(words: String): Boolean { val all = plain("$title $author $series $narrator"); return plain(words).split(' ').all { it in all } }
+
+enum class Which(val label: String) { All("All"), Begun("In progress"), Here("On this phone"), Finished("Finished") }
+enum class BookSort(val label: String) { Heard("Last listened"), Title("Title"), Author("Author"), Added("Newest") }
+enum class BookBy(val label: String, val all: String, val icon: ImageVector) {
+    Author("Author", "All authors", Icons.Rounded.Person), Series("Series", "All series", Icons.Rounded.CollectionsBookmark), Narrator("Narrator", "All narrators", Icons.Rounded.RecordVoiceOver);
+    fun of(b: Book) = when (this) { Author -> b.authors; Series -> b.inSeries.map { it.name }; Narrator -> b.narrators }
+}
+/** What the Audiobooks page shows. */
+data class BookView(val which: Which = Which.All, val words: String = "", val by: Map<BookBy, String> = emptyMap(), val sort: BookSort = BookSort.Heard) {
+    val narrowed get() = by.isNotEmpty() || words.isNotBlank()
+    fun with(k: BookBy, v: String?) = copy(by = if (v == null) by - k else by + (k to v))
+    /** A series is in its own order. */
+    fun of(books: List<Book>): List<Book> {
+        val list = books.filter { b ->
+            when (which) { Which.All -> true; Which.Begun -> b.begun(); Which.Here -> b.kept || b.loading != null; Which.Finished -> b.finished } && by.all { (k, v) -> v in k.of(b) } && b.has(words)
+        }
+        val title = Comparator<Book> { a, b -> java.text.Collator.getInstance().compare(a.title, b.title) }
+        val series = by[BookBy.Series]
+        return when {
+            series != null -> list.sortedWith(compareBy<Book> { b -> b.inSeries.firstOrNull { it.name == series }?.number ?: Double.MAX_VALUE }.then(title))
+            sort == BookSort.Title -> list.sortedWith(title)
+            sort == BookSort.Author -> list.sortedWith(Comparator<Book> { a, b -> java.text.Collator.getInstance().compare(a.author, b.author) }.then(title))
+            sort == BookSort.Added -> list.sortedWith(compareByDescending<Book> { it.added }.then(title))
+            else -> list
+        }
+    }
+}
+/** What there is to choose from, with the number of books. */
+fun choices(books: List<Book>, by: BookBy): List<Pair<String, Int>> =
+    books.flatMap { by.of(it).distinct() }.groupingBy { it }.eachCount().toList().sortedWith { a, b -> java.text.Collator.getInstance().compare(a.first, b.first) }
 private fun Book.left() = (durationMs.toLong() - atMs.toLong()).coerceAtLeast(0)
 fun Book.begun() = !finished && atMs > 0u
 fun Book.state() = when { finished -> "Finished"; begun() -> "${span(left())} left"; else -> author.ifEmpty { span(durationMs.toLong()) } }
@@ -107,15 +148,15 @@ sealed interface Sleep {
 
 // ---- the list -------------------------------------------------------------------------------------------
 
-private enum class Which(val label: String) { All("All"), Begun("In progress"), Here("On this phone"), Finished("Finished") }
-
 @Composable
 fun BooksPage() {
     val vm = LocalVm.current
     val status by vm.booksStatus.collectAsStateWithLifecycle()
     val books by vm.books.collectAsStateWithLifecycle()
-    var which by rememberSaveable { mutableStateOf(Which.All) }
-    var find by rememberSaveable { mutableStateOf("") }
+    val view by vm.bookList.collectAsStateWithLifecycle()
+    val which = view.which
+    var choose by remember { mutableStateOf<BookBy?>(null) }
+    var sorting by remember { mutableStateOf(false) }
     var options by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { vm.refreshBooks() }
     LaunchedEffect(books.any { it.loading != null }) { while (isActive && vm.books.value.any { it.loading != null }) { delay(800); vm.showBooks() } }
@@ -129,11 +170,8 @@ fun BooksPage() {
         }
         if (s == null) return@Column
         if (s.link == BooksLink.NONE || s.link == BooksLink.EXPIRED && books.isEmpty()) return@Column SignIn(s.server, s.user)
-        Tabs(Which.entries.map { it to it.label }, which, Modifier.padding(horizontal = Ui.gut)) { which = it }
-        val list = books.filter {
-            when (which) { Which.All -> true; Which.Begun -> it.begun(); Which.Here -> it.kept || it.loading != null; Which.Finished -> it.finished } &&
-                it.has(find)
-        }
+        Tabs(Which.entries.map { it to it.label }, which, Modifier.padding(horizontal = Ui.gut)) { vm.bookList.value = view.copy(which = it) }
+        val list = remember(books, view) { view.of(books) }
         LazyVerticalGrid(
             GridCells.Adaptive(148.dp), Modifier.fillMaxSize().appear(which), contentPadding = PaddingValues(start = Ui.gut, end = Ui.gut, top = 12.dp, bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -141,17 +179,47 @@ fun BooksPage() {
             if (s.link == BooksLink.EXPIRED) item(span = { GridItemSpan(maxLineSpan) }) { Row(verticalAlignment = Alignment.CenterVertically) { Line("Your server wants you to sign in again.", Ui.t4, Modifier.weight(1f), lines = 2); Btn("Sign in", main = true) { options = true } } }
             if (s.link == BooksLink.AWAY) item(span = { GridItemSpan(maxLineSpan) }) { Line("Your server can’t be reached from here. Downloaded books still play, and your place is sent later.", Ui.t4, lines = 3) }
             val last = books.firstOrNull { it.begun() }
-            if (which == Which.All && find.isBlank() && last != null) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (which == Which.All && !view.narrowed && last != null) item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(Modifier.padding(horizontal = 0.dp)) { Resume(last) }
             }
-            if (books.size > 12) item(span = { GridItemSpan(maxLineSpan) }) { Field(find, "Find a book") { find = it } }
-            if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                Line(if (books.isEmpty()) "No audiobooks on your server yet." else when (which) { Which.Begun -> "You haven’t started a book yet."; Which.Here -> "Download a book to listen without your server."; Which.Finished -> "No finished books yet."; else -> "No book matches." }, Ui.t4, lines = 3)
+            if (books.size > 1) item(key = "find", span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Field(view.words, "Title, author, series or narrator") { vm.bookList.value = view.copy(words = it) }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                        for (k in BookBy.entries) if (view.by[k] != null || books.any { k.of(it).isNotEmpty() }) Btn(view.by[k] ?: k.label, main = view.by[k] != null, icon = k.icon) { choose = k }
+                        if (view.by[BookBy.Series] == null) Btn(view.sort.label, icon = Icons.AutoMirrored.Rounded.Sort) { sorting = true }
+                    }
+                }
             }
-            items(list, key = { it.id }) { b -> BookCard(b) { vm.push(Dest.BookDetail(b.id)) } }
+            if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                Line(if (books.isEmpty()) "No audiobooks on your server yet." else if (view.narrowed) "No book matches." else when (which) { Which.Begun -> "You haven’t started a book yet."; Which.Here -> "Download a book to listen without your server."; Which.Finished -> "No finished books yet."; else -> "No book matches." }, Ui.t4, lines = 3)
+            }
+            items(list, key = { it.id }) { b -> BookCard(b, view.by[BookBy.Series]) { vm.push(Dest.BookDetail(b.id)) } }
         }
     }
     if (options) ServerSheet { options = false }
+    choose?.let { k ->
+        val all = remember(books, k) { choices(books, k) }
+        Sheet({ choose = null }, tall = all.size > 8) { leave ->
+            val pick = { v: String? -> vm.bookList.value = view.with(k, v); leave() }
+            LazyColumn {
+                item { MenuRow(k.all, k.icon, on = view.by[k] == null) { pick(null) } }
+                items(all, key = { it.first }) { (v, n) -> MenuRow(v, k.icon, on = view.by[k] == v, end = { Line("$n", Ui.t4) }) { pick(v) } }
+            }
+        }
+    }
+    if (sorting) Sheet({ sorting = false }) { leave -> for (o in BookSort.entries) MenuRow(o.label, Icons.AutoMirrored.Rounded.Sort, on = view.sort == o) { vm.bookList.value = view.copy(sort = o); leave() } }
+}
+
+private fun tidy(n: Double) = if (n % 1 == 0.0) "${n.toLong()}" else "$n"
+
+/** Names that lead to all books of theirs. */
+@Composable
+private fun Names(by: BookBy, before: String, names: List<Pair<String, String>>) {
+    val vm = LocalVm.current
+    if (names.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.Center) {
+        for ((i, n) in names.withIndex()) Line((if (i == 0) before else "") + n.second + (if (i < names.size - 1) ", " else ""), Ui.t4, Modifier.clip(Ui.rs).clickable { vm.booksOf(by, n.first) }.padding(horizontal = 2.dp, vertical = 5.dp), lines = 2, align = TextAlign.Center)
+    }
 }
 
 @Composable
@@ -168,11 +236,11 @@ private fun Resume(b: Book) {
 }
 
 @Composable
-private fun BookCard(b: Book, onClick: () -> Unit) {
+private fun BookCard(b: Book, series: String?, onClick: () -> Unit) {
     val accent = LocalAccent.current
     val part = if (b.durationMs > 0u) (b.atMs.toFloat() / b.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     Box {
-        Card(b.title, if (b.loading != null) "Downloading ${(b.loading!! * 100).toInt()} %" else b.state(), b.coverUrl, modifier = Modifier.drawWithContent {
+        Card(b.title, if (b.loading != null) "Downloading ${(b.loading!! * 100).toInt()} %" else b.inSeries.firstOrNull { it.name == series }?.number?.let { "#${tidy(it)} · " }.orEmpty() + b.state(), b.coverUrl, modifier = Modifier.drawWithContent {
             drawContent()
             // How far one is, along the lower edge of the cover (the picture is as high as it is wide).
             if (b.begun()) {
@@ -292,9 +360,10 @@ fun BookDetailPage(id: String) {
                 Cover(b.coverUrl, 212.dp, shape = Ui.r, px = 640)
                 Spacer(Modifier.height(16.dp))
                 Line(b.title, Ui.t1, lines = 3, align = TextAlign.Center)
-                if (b.author.isNotEmpty()) Line(b.author, Ui.t4, Modifier.padding(top = 4.dp), lines = 2, align = TextAlign.Center)
-                val more = listOfNotNull(b.series.ifEmpty { null }, b.narrator.ifEmpty { null }?.let { "Read by $it" }, span(b.durationMs.toLong()))
-                Line(more.joinToString(" · "), Ui.t4, lines = 3, align = TextAlign.Center)
+                Names(BookBy.Author, "", b.authors.map { it to it })
+                Names(BookBy.Series, "", b.inSeries.map { s -> s.name to s.name + (s.number?.let { " #${tidy(it)}" } ?: "") })
+                Names(BookBy.Narrator, "Read by ", b.narrators.map { it to it })
+                Line(span(b.durationMs.toLong()), Ui.t4)
                 if (b.begun()) Line(b.state(), Ui.t4, Modifier.padding(top = 4.dp), color = LocalAccent.current)
                 Row(Modifier.padding(top = 10.dp, bottom = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                     Btn(if (b.begun()) "Continue" else if (b.finished) "Listen again" else "Play", main = true, icon = Icons.Rounded.PlayArrow) { vm.playBook(id) }

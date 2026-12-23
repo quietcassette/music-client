@@ -68,6 +68,10 @@ pub struct Book {
     pub author: String,
     pub narrator: String,
     pub series: String,
+    /// The same, one by one, to choose from.
+    pub authors: Vec<String>,
+    pub narrators: Vec<String>,
+    pub in_series: Vec<SeriesPart>,
     pub duration_ms: u64,
     pub size: u64,
     pub added: i64,
@@ -80,6 +84,47 @@ pub struct Book {
     pub kept: bool,
     /// Share of a running download, 0 to 1.
     pub loading: Option<f32>,
+}
+
+/// A series a book belongs to, and its place there.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SeriesPart {
+    pub name: String,
+    pub number: Option<f64>,
+}
+
+/// The list of the server has names in one line: "Ada Writer, Ben Author". "Jr." and the like stay with the name before them.
+fn people(line: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for p in line.split(", ").map(str::trim).filter(|p| !p.is_empty()) {
+        let title = matches!(p.trim_end_matches('.').to_ascii_lowercase().as_str(), "jr" | "sr" | "ii" | "iii" | "iv" | "phd" | "md");
+        if let Some(last) = out.last_mut().filter(|_| title) {
+            *last = format!("{last}, {p}");
+        } else if !out.iter().any(|o| o == p) {
+            out.push(p.into());
+        }
+    }
+    out
+}
+
+/// "Roads #1, The Sea, the Sky #2.5": a comma ends a series only after its number, since names can have commas too.
+fn series_parts(line: &str) -> Vec<SeriesPart> {
+    let one = |s: &str| {
+        let (name, number) = match s.rsplit_once(" #") {
+            Some((n, x)) if !x.is_empty() && !x.contains(' ') => (n, x.split(['-', '–']).next().and_then(|x| x.parse::<f64>().ok()).filter(|x| x.is_finite())),
+            _ => (s, None),
+        };
+        SeriesPart { name: name.trim().into(), number }
+    };
+    let (mut out, mut held) = (Vec::new(), String::new());
+    for p in line.split(", ") {
+        if !held.is_empty() { held.push_str(", "); }
+        held.push_str(p);
+        if p.rsplit_once(" #").is_some_and(|(_, x)| !x.is_empty() && !x.contains(' ')) { out.push(one(&std::mem::take(&mut held))); }
+    }
+    if !held.is_empty() { out.push(one(&held)); }
+    out.retain(|p| !p.name.is_empty());
+    out
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -493,6 +538,7 @@ impl Books {
         let i: Info = serde_json::from_str(&r.get::<_, String>(1)?).unwrap_or_default();
         let loading = self.loads.lock().unwrap().get(&id).map(|l| (l.done.load(Relaxed) as f32 / l.total.load(Relaxed).max(1) as f32).min(1.0));
         Ok(Book {
+            authors: people(&i.author), narrators: people(&i.narrator), in_series: series_parts(&i.series),
             cover_url: format!("{COVER}{id}"), title: i.title, author: i.author, narrator: i.narrator, series: i.series, duration_ms: i.ms, size: i.size, added: i.added, kept: r.get::<_, i64>(2)? == 1,
             at_ms: r.get::<_, Option<i64>>(3)?.unwrap_or(0) as u64, finished: r.get::<_, Option<i64>>(4)? == Some(1), heard: r.get::<_, Option<i64>>(5)?.unwrap_or(0), loading, id,
         })

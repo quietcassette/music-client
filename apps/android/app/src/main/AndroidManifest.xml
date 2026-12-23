@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
+    <!-- New versions of this app from its releases on GitHub; Android asks the user each time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- Credentials and the Rust database live in noBackupFilesDir; backup is also disabled and
          both rule files exclude everything (REQUIREMENTS.md 6.5). -->
     <!-- Cleartext: an audiobook server in the home network has no certificate as a rule. YouTube and Google addresses are all https. -->
@@ -86,6 +89,9 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <receiver
+            android:name=".UpdateAnswer"
+            android:exported="false" />
         <receiver
             android:name="androidx.media3.session.MediaButtonReceiver"
             android:exported="true">

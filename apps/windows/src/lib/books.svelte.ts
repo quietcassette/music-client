@@ -1,7 +1,7 @@
 // Audiobooks on the user's own Audiobookshelf server. The backend (books.rs, music_core::books) owns the list, the copies on this PC and
 // the place in each book; the page shows them.
 import { api, type Book, type BookChapter, type BookSleep, type BooksStatus, type BookView } from "../api";
-import { fail, player, pos, toast } from "./state.svelte";
+import { fail, go, player, pos, toast } from "./state.svelte";
 
 export const isBook = (id: string | null | undefined) => !!id && id.startsWith("book:");
 /** The book a queue entry belongs to, and the number of its file. */
@@ -9,6 +9,10 @@ export function bookOf(track: string | null | undefined): [string, number] | nul
   const m = /^book:(.+):(\d+)$/.exec(track ?? "");
   return m && m[1] !== "cover" ? [m[1], +m[2]] : null;
 }
+
+export type BookPick = "author" | "series" | "narrator";
+export type BookSort = "heard" | "title" | "author" | "added";
+const NONE: Record<BookPick, string> = { author: "", series: "", narrator: "" };
 
 export const books = $state({
   s: null as BooksStatus | null,
@@ -19,6 +23,10 @@ export const books = $state({
   /** When the book stops by itself. The backend keeps the time. */
   sleep: { until: null, place: null } as BookSleep,
   which: "all" as "all" | "begun" | "here" | "finished",
+  /** What the page shows of them. Empty = all. */
+  words: "",
+  pick: { ...NONE },
+  sort: "heard" as BookSort,
   busy: false,
 });
 
@@ -72,8 +80,36 @@ export function sleepLeft(): string {
 }
 /** The book to go on with: the one heard last that is not finished. */
 export const lastBook = () => books.all.find(begun) ?? null;
+/** Letters as they are typed: without accents, dots and apostrophes. */
+const plain = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f.'’]/g, "").toLowerCase();
+const wordsOf = (q: string) => plain(q).split(/\s+/).filter(Boolean);
 /** Every word somewhere in title, author, series or reader. */
-export const findBooks = (q: string, n: number) => { const w = q.trim().toLowerCase().split(/\s+/).filter(Boolean); return w.join("").length < 2 ? [] : books.all.filter((b) => w.every((x) => `${b.title} ${b.author} ${b.series} ${b.narrator}`.toLowerCase().includes(x))).slice(0, n); };
+const hasWords = (b: Book, w: string[]) => { const all = plain(`${b.title} ${b.author} ${b.series} ${b.narrator}`); return w.every((x) => all.includes(x)); };
+export const findBooks = (q: string, n: number) => { const w = wordsOf(q); return w.join("").length < 2 ? [] : books.all.filter((b) => hasWords(b, w)).slice(0, n); };
+
+const valuesOf = (b: Book, k: BookPick) => (k === "author" ? b.authors : k === "narrator" ? b.narrators : b.in_series.map((s) => s.name));
+/** What there is to choose from, with the number of books. */
+export function choicesOf(k: BookPick): [string, number][] {
+  const n = new Map<string, number>();
+  for (const b of books.all) for (const v of new Set(valuesOf(b, k))) n.set(v, (n.get(v) ?? 0) + 1);
+  return [...n].sort((a, b) => a[0].localeCompare(b[0]));
+}
+/** The books the page shows. A series is in its own order. */
+export function shownBooks(): Book[] {
+  const w = wordsOf(books.words), { author, series, narrator } = books.pick;
+  const list = books.all.filter((b) => (books.which === "all" || (books.which === "begun" ? begun(b) : books.which === "here" ? b.kept || b.loading !== null : b.finished))
+    && (!author || b.authors.includes(author)) && (!narrator || b.narrators.includes(narrator)) && (!series || b.in_series.some((s) => s.name === series)) && hasWords(b, w));
+  const title = (a: Book, b: Book) => a.title.localeCompare(b.title, undefined, { numeric: true });
+  const place = (b: Book) => b.in_series.find((s) => s.name === series)?.number ?? Infinity;
+  if (series) return list.sort((a, b) => (place(a) === place(b) ? title(a, b) : place(a) - place(b)));
+  if (books.sort === "title") return list.sort(title);
+  if (books.sort === "author") return list.sort((a, b) => a.author.localeCompare(b.author) || title(a, b));
+  if (books.sort === "added") return list.sort((a, b) => b.added - a.added || title(a, b));
+  return list; // as the backend gives it: heard last, then by title
+}
+/** All books of one author, series or reader. */
+export function booksOf(k: BookPick, v: string) { books.which = "all"; books.words = ""; books.pick = { ...NONE, [k]: v }; go("books"); }
+export function allBooks() { books.which = "all"; books.words = ""; books.pick = { ...NONE }; }
 const paused = () => player.ps?.status !== "playing" && player.ps?.status !== "buffering";
 /** Between music and book: each goes on at its own place. What was paused stays paused. */
 export function toBook() { const b = lastBook(); if (b) void playBook(b.id, null, paused()); }

@@ -95,6 +95,7 @@ open class MusicApp : Application(), SingletonImageLoader.Factory {
     @Volatile var bookKey: Pair<String, String>? = null
     val booksChanged = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val sleep = MutableStateFlow<Sleep?>(null)
+    val updates by lazy { Updates(this) }
     /** How fast books are read on this phone. Songs are not affected. */
     var bookSpeed: Float
         get() = prefs.getFloat("book_speed", 1f)

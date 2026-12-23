@@ -20,7 +20,7 @@ export interface Playlist { id: string; title: string; thumbnail_url: string | n
 /** One of the channels of the account; `id` is empty for its first one. */
 export interface Channel { id: string; name: string; handle: string; photo: string | null; chosen: boolean }
 export interface BooksStatus { link: "none" | "connected" | "away" | "expired"; server: string; user: string; books: number }
-export interface Book { id: string; title: string; author: string; narrator: string; series: string; duration_ms: number; size: number; added: number; cover_url: string; at_ms: number; finished: boolean; heard: number; kept: boolean; loading: number | null }
+export interface Book { id: string; title: string; author: string; narrator: string; series: string; authors: string[]; narrators: string[]; in_series: { name: string; number: number | null }[]; duration_ms: number; size: number; added: number; cover_url: string; at_ms: number; finished: boolean; heard: number; kept: boolean; loading: number | null }
 export interface BookChapter { title: string; start_ms: number; end_ms: number }
 /** `files`: where each of the book's files begins. */
 export interface BookView { book: Book; about: string; chapters: BookChapter[]; files: number[] }

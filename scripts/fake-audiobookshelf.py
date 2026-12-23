@@ -16,6 +16,10 @@ def book(id,title,author,files,chapters,narr,series,desc,col):
 A,B=str(uuid.UUID(int=1)),str(uuid.UUID(int=2))
 BOOKS=[book(A,'The Long Road Home','Ada Writer',['11','12'],[(0,30,'Opening'),(30,90,'The Road'),(90,120,'A Bridge'),(120,150,'Home')],'Sam Voice','Roads #1','<p>A walk that takes longer than planned.</p><p>Second part of the text.</p>',(170,70,40)),
        book(B,'Quiet Harbour','Ben Author',['21'],[(0,60,'Low Tide'),(60,120,'High Tide')],'Kim Reader','','<p>Boats &amp; birds.</p>',(30,90,140))]
+# A third argument "many" adds enough books to choose among.
+if 'many' in sys.argv[3:]:
+    for i,(t,a,n,s) in enumerate([('Roads Again','Ada Writer','Sam Voice','Roads #2'),('The Last Road','Ada Writer, Ben Author','Kim Reader','Roads #10'),('Before the Road','Ada Writer','Sam Voice','Roads #0.5'),('Éclair','Zoë Müller','Kim Reader','Sweets, and More #1'),('Salt','Zoë Müller','Kim Reader','Sweets, and More #2'),('Plain Talk','Lee Speaker, Jr.','Sam Voice','')]):
+        x=book(str(uuid.UUID(int=3+i)),t,a,['21'],[(0,120,'All of it')],n,s,'<p>Text.</p>',(60+i*25,90,160-i*20)); x['addedAt']=10+i; BOOKS.append(x)
 S={'access':'','until':0,'refresh':'','n':0,'progress':{},'down':False}
 def cover(b):
     im=Image.new('RGB',(400,400),b['col']); d=ImageDraw.Draw(im); d.rectangle((40,250,360,262),fill='white'); d.text((40,280),b['media']['metadata']['title'],fill='white'); o=io.BytesIO(); im.save(o,'JPEG'); return o.getvalue()

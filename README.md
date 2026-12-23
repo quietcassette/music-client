@@ -35,7 +35,7 @@ Most official songs need a signed-in account with YouTube Premium. Without one, 
 1. Download `Music_<version>_android.apk` from the latest release on the phone and open it. Android asks once whether this source may install apps.
 2. Open **Settings** in the app and sign in with Google.
 
-The app does not look for updates on Android: install a newer APK over the old one.
+After that the app looks for new versions itself, once a day when you open it (Settings > Updates, can be switched off). It downloads and installs only when you tap, checks the SHA-256 of the file, and Android asks you before it installs.
 
 ## Audiobooks
 
@@ -60,7 +60,7 @@ cargo tauri build --bundles nsis
 
 The installer is written to `target/release/bundle/nsis/`. Tests: after `npm run build`, `cargo test` with `apps/windows/vendor/libmpv` on `PATH`; they do not use the network.
 
-**If you publish your own version:** set your repository in `DEFAULT_REPO` (`apps/windows/src-tauri/src/update_cmds.rs`) and your own Discord application in `APP_ID` (`apps/windows/src-tauri/src/discord.rs`).
+**If you publish your own version:** set your repository in `DEFAULT_REPO` (`apps/windows/src-tauri/src/update_cmds.rs`) and `REPO` (`apps/android/app/src/main/kotlin/dev/music/client/Updates.kt`) and your own Discord application in `APP_ID` (`apps/windows/src-tauri/src/discord.rs`).
 
 ## Android
 
