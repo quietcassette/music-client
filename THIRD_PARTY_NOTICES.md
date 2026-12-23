@@ -10,7 +10,7 @@ This application is licensed under GPL-3.0 (`LICENSE` in the source repository).
 - Rust bindings: `libmpv2` / `libmpv2-sys` (LGPL-2.1), dynamically linked.
 
 ## Vendored RustyPipe (`third_party/rustypipe`)
-- RustyPipe 0.11.4, GPL-3.0 (https://codeberg.org/ThetaDev/rustypipe). This copy is patched (Android client support, search "Song" artist fix). Patched source is in this repository; license text in `third_party/rustypipe/LICENSE` and `licenses/GPL-3.0.txt`.
+- RustyPipe 0.11.4, GPL-3.0 (https://codeberg.org/ThetaDev/rustypipe). This copy is patched (Android client support, search "Song" artist fix, choice of the account's channel). Patched source is in this repository; license text in `third_party/rustypipe/LICENSE` and `licenses/GPL-3.0.txt`.
 - The public YouTube TV OAuth client id/secret constants inside it are upstream's public values, not credentials of this project.
 
 ## Rust crates

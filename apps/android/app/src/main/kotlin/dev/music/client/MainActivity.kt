@@ -146,6 +146,7 @@ fun App(vm: MainViewModel) {
                 }
                 AnimatedVisibility(theater, enter = slideInVertically(Motion.slow()) { it }, exit = slideOutVertically(Motion.page()) { it }) { Theater(art, theater) }
                 TrackMenu()
+                ChannelSheet()
             }
         }
     }

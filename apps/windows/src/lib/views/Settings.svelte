@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ChannelList from "../ChannelList.svelte";
+  import { channels, loadChannels } from "../channels.svelte";
   import { api, type Settings, type UpdateSettings } from "../../api";
   import { fail, toast, ui, refreshLikes, refreshPlaylists, lyricsPrefs } from "../state.svelte";
   import { onDestroy } from "svelte";
@@ -80,7 +82,7 @@
     if (r.ok) {
       ui.auth = r.state ?? (await api.authState());
       importMsg = ui.auth === "authenticated" ? "Signed in." : `Session state: ${ui.auth}`;
-      if (ui.auth === "authenticated") { await refreshLikes(); await refreshPlaylists(); }
+      if (ui.auth === "authenticated") { void loadChannels(); await refreshLikes(); await refreshPlaylists(); }
     } else importMsg = r.error ?? "Sign-in failed";
   }).then((u) => (unlistenSignin = u));
   onDestroy(() => unlistenSignin?.());
@@ -166,6 +168,11 @@
     {#if vis("account")}<section>
       {#if q}<h3>Account</h3>{/if}
       <p>Status: <b>{authText}</b> {#if ui.auth === "authenticated"}<button onclick={signOut}>Sign out</button>{/if}</p>
+      {#if channels.all.length > 1}
+        <h3>Channel</h3>
+        <p class="s">Each channel of your account has its own playlists and likes.</p>
+        <ChannelList />
+      {/if}
       <p><button class="primary" disabled={signingIn} onclick={signInGoogle}>{signingIn ? "Waiting for sign-in window…" : "Sign in with Google"}</button> <span class="s">{importMsg}</span></p>
       <p class="s">Opens Google’s own sign-in page in a temporary window. This app never sees your password.</p>
       <details>

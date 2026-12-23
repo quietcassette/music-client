@@ -285,6 +285,29 @@ async fn sign_out(st: tauri::State<'_, AppState>, app: AppHandle) -> Result<(), 
 }
 
 #[derive(serde::Serialize)]
+struct Channels {
+    channels: Vec<music_core::domain::Channel>,
+    /// There is a choice, and it has not been made yet.
+    ask: bool,
+}
+/// The channels of the signed-in account; each has its own library.
+#[tauri::command]
+async fn account_channels(st: tauri::State<'_, AppState>) -> Result<Channels, String> {
+    let channels = st.app.auth.channels().await.map_err(err)?;
+    Ok(Channels { ask: channels.len() > 1 && !st.app.auth.channel_asked(), channels })
+}
+#[tauri::command]
+async fn account_choose(app: AppHandle, st: tauri::State<'_, AppState>, id: String) -> Result<(), String> {
+    st.app.auth.choose_channel(&id).await.map_err(err)?;
+    // Hearts and the library of the other channel are not on this PC yet.
+    let s = session_of(&st.app);
+    let (a, b) = (st.app.clone(), st.app.clone());
+    spawn_refresh(app.clone(), "liked".into(), async move { a.core.refresh_liked_all(s, false).await });
+    spawn_refresh(app, "albums".into(), async move { b.core.refresh_saved_albums_all(s, false).await });
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
 struct CacheInfo {
     usage_bytes: u64,
     cap_bytes: u64,
@@ -750,6 +773,8 @@ pub fn run() {
             import_cookies,
             signin::sign_in_google,
             sign_out,
+            account_channels,
+            account_choose,
             cache_info,
             set_cache_cap_mb,
             clear_cache,

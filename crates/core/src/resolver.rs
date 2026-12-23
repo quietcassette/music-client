@@ -338,7 +338,18 @@ impl RustyPipePlayer {
             "videoId": video_id, "contentCheckOk": true, "racyCheckOk": true,
             "playbackContext": {"contentPlaybackContext": {"signatureTimestamp": stamp, "html5Preference": "HTML5_PREF_WANTS"}}
         });
-        let text = self.rp.query().authenticated().raw(rustypipe::client::ClientType::DesktopMusic, "player", &body).await.map_err(|e| match map_rp_error(e) {
+        // Premium belongs to the account, whichever channel's library is shown: its first channel asks. Another one only when that fails.
+        let first = self.signed_in_as(video_id, kind, &body, true).await;
+        match first {
+            Err(FailureKind::ClientRejected) if self.rp.user_auth_channel().is_some() => self.signed_in_as(video_id, kind, &body, false).await,
+            r => r,
+        }
+    }
+    async fn signed_in_as(&self, video_id: &str, kind: &str, body: &serde_json::Value, first: bool) -> Result<(serde_json::Value, Vec<(crate::signed_in::Scrambled, (String, String))>), FailureKind> {
+        let solver = self.solver.get().ok_or(FailureKind::ClientRejected)?;
+        let q = self.rp.query().authenticated();
+        let q = if first { q.first_channel() } else { q };
+        let text = q.raw(rustypipe::client::ClientType::DesktopMusic, "player", body).await.map_err(|e| match map_rp_error(e) {
             FailureKind::Unavailable => FailureKind::Unavailable,
             // Neither an account problem nor a refused or slow request may stop playback here: the other clients come next. When the
             // network really is down, they say so.

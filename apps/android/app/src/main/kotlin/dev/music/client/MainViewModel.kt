@@ -132,6 +132,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showLocal()
             if (mayReadAudio(app) && localStatus.value.roots.isNotEmpty()) lookForFiles()
             auth.value = app.core.validateSession()
+            if (auth.value == AuthStatus.AUTHENTICATED) loadChannels()
             // The first link of a session needs YouTube's player script: load it now, with the song that is likely to be played first.
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { (app.core.queueView().current() ?: recent.value.firstOrNull()?.track)?.let { app.prepare(it.id) } }
@@ -516,6 +517,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         busy.value = true
         try {
             auth.value = app.core.importCookies(text)
+            loadChannels()
             refreshLibrary(true)
             // Until now Home was a guest's.
             home.value = null
@@ -527,7 +529,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pop()
         importCookies(cookie)
     }
+    /** The channels of the account, when there is a choice. */
+    val channels = MutableStateFlow<List<uniffi.music_android.AccountChannel>>(emptyList())
+    val askChannel = MutableStateFlow(false)
+    private fun loadChannels() {
+        runCatching { app.core.channels() }.onSuccess { channels.value = if (it.size > 1) it else emptyList(); askChannel.value = it.size > 1 && !app.core.channelAsked() }
+    }
+    fun chooseChannel(id: String) = io {
+        val changes = channels.value.firstOrNull { it.chosen }?.id != id
+        askChannel.value = false
+        app.core.chooseChannel(id)
+        channels.value = channels.value.map { it.copy(chosen = it.id == id) }
+        if (!changes) return@io
+        liked.value = emptyList(); playlists.value = emptyList(); albums.value = emptyList(); recent.value = emptyList(); home.value = null
+        loadLocal()
+        app.postError("This is ${channels.value.first { it.chosen }.name}’s library now.")
+        refreshLibrary(true); loadHome(true)
+    }
     fun signOut() = io {
+        channels.value = emptyList(); askChannel.value = false
         app.core.signOut()
         auth.value = app.core.authStatus()
         liked.value = emptyList(); playlists.value = emptyList(); albums.value = emptyList(); recent.value = emptyList()

@@ -190,6 +190,12 @@ async fn run(app: &App, cmd: &str, a: &[String]) -> Result<(), CoreError> {
                 println!("description_chars={}", d.map(|x| x.chars().count()).unwrap_or(0));
             }
         }
+        // Channels of the account, or change to one: `channels [id]` ("first" = the account's own).
+        "channels" => {
+            app.auth.validate().await;
+            if let Some(id) = a.first() { app.auth.choose_channel(if id == "first" { "" } else { id }).await?; }
+            for c in app.auth.channels().await? { println!("{} {} {} id={}", if c.chosen { "*" } else { " " }, c.name, c.handle, c.id); }
+        }
         "playlist-diag" => {
             let s = app.auth.validate().await;
             if s != AuthState::Authenticated { println!("auth_state={s:?}"); return Err(CoreError::NotAuthenticated); }

@@ -240,6 +240,13 @@ impl Db {
         })
     }
 
+    /// The same listener under another account row (another channel of the Google account).
+    pub fn move_listens(&self, from: i64, to: i64) -> CoreResult<()> {
+        if from == to {
+            return Ok(());
+        }
+        self.with(|c| Ok(c.execute("UPDATE listens SET account_id=?2 WHERE account_id=?1", [from, to]).map(|_| ())?))
+    }
     pub fn clear_listens(&self, account_id: i64) -> CoreResult<u64> {
         self.with(|c| {
             let n = c.execute("DELETE FROM listens WHERE account_id=?1", [account_id])?;

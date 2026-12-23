@@ -245,6 +245,8 @@ class ScreensTest {
         vm = MainViewModel(act.application)
         act.setContent { App(vm) }
         wait(15000) { vm.queue.value != null }
+        vm.channels.value = listOf(uniffi.music_android.AccountChannel("", "First Channel", "@first", null, true), uniffi.music_android.AccountChannel("1", "Second Channel", "@second", null, false))
+        vm.askChannel.value = true; shot("b0-channel", 700); vm.askChannel.value = false; vm.push(Dest.Settings); shot("b0-settings", 600); vm.pop()
         vm.selectTab(4); shot("b1-signin", 500)
         var done = false; vm.signInBooks(at!!, "sam", "test-only") { done = it == null }; wait(8000) { done && vm.books.value.size == 2 }
         val a = vm.books.value.first { it.title.startsWith("The Long") }.id

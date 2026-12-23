@@ -186,7 +186,7 @@ export async function toggleLike(t: Track) {
 export async function refreshPlaylists() {
   try { lib.playlists = await api.playlists(); } catch {}
 }
-api.onLibraryUpdated((k) => { if (k === "playlists") refreshPlaylists(); });
+api.onLibraryUpdated((k) => { if (k === "playlists") refreshPlaylists(); if (k === "liked") refreshLikes(); });
 
 // ---- playback helpers ----------------------------------------------------------------------
 

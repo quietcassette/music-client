@@ -111,6 +111,7 @@ impl<B: AuthBackend> AuthManager<B> {
         match r {
             Ok(()) => {
                 self.set(AuthState::Authenticated);
+                let _ = self.db.set_setting(CHANNEL_ASKED, "0");
                 Ok(AuthState::Authenticated)
             }
             Err(e) => {
@@ -142,6 +143,34 @@ impl<B: AuthBackend> AuthManager<B> {
         }
         self.set(AuthState::NoSession);
         Ok(())
+    }
+}
+
+/// The listener has said which channel to use. Forgotten with every new sign-in, which begins with the first channel.
+const CHANNEL_ASKED: &str = "account.channel_asked";
+
+impl AuthManager<crate::remote::RustyPipeRemote> {
+    pub fn channel_asked(&self) -> bool {
+        self.db.get_setting(CHANNEL_ASKED).ok().flatten().as_deref() == Some("1")
+    }
+    /// The channels of the signed-in account.
+    pub async fn channels(&self) -> CoreResult<Vec<Channel>> {
+        self.session()?.require_auth()?;
+        self.backend.channels().await
+    }
+    /// Use the library of this channel from now on (empty = the account's first one). What was listened to on this device stays with the
+    /// listener: the statistics move along.
+    pub async fn choose_channel(&self, id: &str) -> CoreResult<()> {
+        let known = self.channels().await?;
+        let c = known.iter().find(|c| c.id == id).ok_or(CoreError::NotFound("channel"))?;
+        self.db.set_setting(CHANNEL_ASKED, "1")?;
+        if c.chosen {
+            return Ok(());
+        }
+        let before = self.session()?.account;
+        self.backend.set_channel(Some(id.to_owned()).filter(|i| !i.is_empty())).await?;
+        let after = self.session()?.account;
+        self.db.move_listens(before, after)
     }
 }
 

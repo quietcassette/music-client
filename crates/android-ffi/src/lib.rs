@@ -132,6 +132,16 @@ pub struct MusicCore {
     missing: std::sync::atomic::AtomicUsize,
 }
 
+/// One of the channels of the account; `id` is empty for its first one.
+#[derive(uniffi::Record, Clone)]
+pub struct AccountChannel {
+    pub id: String,
+    pub name: String,
+    pub handle: String,
+    pub photo: Option<String>,
+    pub chosen: bool,
+}
+
 /// An own file as something to play: its path instead of a link.
 fn file_source(path: &std::path::Path, track_id: String, entry: u64, generation: u64) -> StreamSource {
     let url = url::Url::from_file_path(path).map(String::from).unwrap_or_default();
@@ -265,6 +275,21 @@ impl MusicCore {
         Ok(())
     }
 
+    /// The channels of the signed-in account; each has its own library.
+    pub fn channels(&self) -> Result<Vec<AccountChannel>, FfiError> {
+        let v = self.rt.block_on(self.app.auth.channels())?;
+        Ok(v.into_iter().map(|c| AccountChannel { id: c.id, name: c.name, handle: c.handle, photo: c.photo, chosen: c.chosen }).collect())
+    }
+    /// The listener has said which one to use.
+    pub fn channel_asked(&self) -> bool {
+        self.app.auth.channel_asked()
+    }
+    pub fn choose_channel(&self, id: String) -> Result<(), FfiError> {
+        self.rt.block_on(self.app.auth.choose_channel(&id))?;
+        self.prefetch.invalidate();
+        Ok(())
+    }
+
     // ---- settings -----------------------------------------------------------------------
 
     pub fn get_setting(&self, key: String) -> Result<Option<String>, FfiError> {
@@ -302,7 +327,7 @@ impl MusicCore {
     pub fn liked_tracks(&self, force: bool) -> Result<Vec<Track>, FfiError> {
         let s = self.session()?;
         if s.authenticated {
-            self.rt.block_on(self.app.core.refresh_liked(s, force))?;
+            self.rt.block_on(self.app.core.refresh_liked_all(s, force))?;
         }
         Ok(self.app.core.db.liked_tracks(s.account)?.into_iter().map(Into::into).collect())
     }
@@ -310,7 +335,7 @@ impl MusicCore {
     pub fn playlists(&self, force: bool) -> Result<Vec<Playlist>, FfiError> {
         let s = self.session()?;
         if s.authenticated {
-            self.rt.block_on(self.app.core.refresh_playlists(s, force))?;
+            self.rt.block_on(self.app.core.refresh_playlists_all(s, force))?;
         }
         Ok(self.app.core.db.library_playlists(s.account)?.into_iter().map(Into::into).collect())
     }
@@ -320,7 +345,7 @@ impl MusicCore {
             return self.playlist_entries_cached(id);
         }
         let s = self.session()?;
-        self.rt.block_on(self.app.core.refresh_playlist(s, &id, force))?;
+        self.rt.block_on(self.app.core.refresh_playlist_all(s, &id, force))?;
         Ok(self.app.core.db.playlist_entries(s.account, &id)?.into_iter().map(Into::into).collect())
     }
 
@@ -363,7 +388,7 @@ impl MusicCore {
     pub fn saved_albums(&self, force: bool) -> Result<Vec<Album>, FfiError> {
         let s = self.session()?;
         if s.authenticated {
-            self.rt.block_on(self.app.core.refresh_saved_albums(s, force))?;
+            self.rt.block_on(self.app.core.refresh_saved_albums_all(s, force))?;
         }
         self.saved_albums_cached()
     }

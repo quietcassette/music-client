@@ -1433,3 +1433,31 @@ mod phase71 {
         assert_eq!(SearchResults::from_items(vec![]).top, None);
     }
 }
+
+#[test]
+fn channels_of_an_account_are_told_apart() {
+    let item = |name: &str, page: Option<&str>, has: bool| {
+        let mut tokens = vec![serde_json::json!({ "accountStateToken": { "hasChannel": has } })];
+        if let Some(p) = page { tokens.push(serde_json::json!({ "pageIdToken": { "pageId": p } })); }
+        serde_json::json!({ "accountItem": { "accountName": { "simpleText": name }, "channelHandle": { "runs": [{ "text": "@" }, { "text": name }] }, "hasChannel": has, "isSelected": page.is_none(),
+            "accountPhoto": { "thumbnails": [{ "url": "//yt3.ggpht.com/a=s48" }, { "url": "//yt3.ggpht.com/a=s108" }] }, "serviceEndpoint": { "selectActiveIdentityEndpoint": { "supportedTokens": tokens } } } })
+    };
+    let v = serde_json::json!({ "actions": [{ "contents": [item("Me", None, true), item("Other", Some("123456"), true), item("Empty", Some("77"), false), item("Bad", Some("1; x"), true)] }] });
+    let c = crate::remote::parse_channels(&v, Some("123456"));
+    assert_eq!(c.iter().map(|c| (c.id.as_str(), c.name.as_str(), c.handle.as_str(), c.chosen)).collect::<Vec<_>>(), [("", "Me", "@Me", false), ("123456", "Other", "@Other", true)]);
+    assert_eq!(c[0].photo.as_deref(), Some("https://yt3.ggpht.com/a=s108"));
+    assert!(crate::remote::parse_channels(&v, None)[0].chosen);
+}
+
+#[test]
+fn suggested_songs_do_not_join_a_playlist() {
+    let row = |id: &str| serde_json::json!({ "musicResponsiveListItemRenderer": { "playlistItemData": { "videoId": id }, "flexColumns": [{ "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "T" }] } } }] } });
+    let after = serde_json::json!([{ "nextContinuationData": { "continuation": "SUGGESTIONS" } }]);
+    let page = |shelf: serde_json::Value| serde_json::json!({ "contents": { "sectionListRenderer": { "contents": [{ "musicPlaylistShelfRenderer": shelf }], "continuations": after } } });
+    let parse = |v| { let (t, c) = crate::remote::parse_playlist_tracks(&v); (t.len(), c) };
+    assert_eq!(parse(page(serde_json::json!({ "contents": [row("a"), row("b")] }))), (2, None));
+    // More of the list itself, in both forms YouTube uses.
+    let more = serde_json::json!({ "continuationItemRenderer": { "continuationEndpoint": { "continuationCommand": { "token": "MORE" } } } });
+    assert_eq!(parse(page(serde_json::json!({ "contents": [row("a"), more] }))), (1, Some("MORE".into())));
+    assert_eq!(parse(page(serde_json::json!({ "contents": [row("a")], "continuations": [{ "nextContinuationData": { "continuation": "OLD" } }] }))), (1, Some("OLD".into())));
+}

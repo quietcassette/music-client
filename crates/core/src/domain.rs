@@ -51,6 +51,17 @@ pub struct PlaylistMeta {
     pub owned: bool,
 }
 
+/// One of the channels of a Google account. Each has its own library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Channel {
+    /// Empty for the account's first channel.
+    pub id: String,
+    pub name: String,
+    pub handle: String,
+    pub photo: Option<String>,
+    pub chosen: bool,
+}
+
 /// One slot in a playlist. `entry_id` is local and unique, so duplicate
 /// songs are distinct entries. `remote_set_video_id` is the service's
 /// playlist-entry identity, absent until synced (section 16.4).

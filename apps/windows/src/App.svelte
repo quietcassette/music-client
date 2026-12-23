@@ -6,6 +6,7 @@
   import { go, goBack, likes, loadSearchHistory, openLink, player, pos, refreshLikes, refreshPlaylists, closePanels, restoreUi, saveUi, search, searchEl, ui, toast } from "./lib/state.svelte";
   import { fxMs, updateAccent, applyEffects, applyLook, look, theater, theme } from "./lib/theme.svelte";
   import { initLocal } from "./lib/local.svelte";
+  import { channels, loadChannels } from "./lib/channels.svelte";
   import { followBook, showBooks } from "./lib/books.svelte";
   import { upd, initUpdates, bannerKey } from "./lib/updates.svelte";
   import Titlebar from "./lib/Titlebar.svelte";
@@ -167,6 +168,7 @@
   const pageKey = $derived(JSON.stringify([ui.loc.view, ui.loc.id,
     ["library", "liked", "playlist", "playlists", "stats"].includes(ui.loc.view) ? null : ui.reload]));
   $effect(() => followBook(player.ps?.track?.id));
+  $effect(() => { if (ui.auth === "authenticated") void loadChannels(); else { channels.all = []; channels.ask = false; } });
   // Places move on while a book plays: look again when it stops or something else begins.
   $effect(() => { void [player.ps?.status, player.ps?.track?.id]; const t = window.setTimeout(() => void showBooks(), 500); return () => clearTimeout(t); });
   const coverUrl = $derived(player.ps?.track?.cover_url ?? null);
@@ -246,6 +248,7 @@
   <ControlBar />
 </div>
 <Overlays />
+{#if channels.ask}{#await import("./lib/ChannelAsk.svelte") then m}<m.default />{/await}{/if}
 {#if settingsSeen}{#await import("./lib/SettingsModal.svelte") then m}<m.default />{/await}{/if}
 {#if ui.quick}{#await import("./lib/QuickSearch.svelte") then m}<m.default />{/await}{/if}
 {#if ui.recapOpen}{#await import("./lib/RecapModal.svelte") then m}<m.default />{/await}{/if}

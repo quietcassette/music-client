@@ -57,7 +57,7 @@ fn main() {
             "search_suggest",
             "search_commit",
             "search_history",
-            "home_recommendations", "home_feed", "books_status", "books_sign_in", "books_sign_out", "books_refresh", "books_all", "book_view", "book_play", "book_go", "back_to_music", "book_speed", "book_set_speed", "book_sleep", "book_sleeping", "book_finished", "book_download", "book_remove", "local_status", "local_scan", "local_add_folder", "local_remove_folder", "local_suggestion", "local_albums", "local_artists", "local_tracks", "local_liked", "local_folder", "local_below", "local_search", "local_lists", "local_list_create", "local_reveal", "video_colors",
+            "home_recommendations", "home_feed", "account_channels", "account_choose", "books_status", "books_sign_in", "books_sign_out", "books_refresh", "books_all", "book_view", "book_play", "book_go", "back_to_music", "book_speed", "book_set_speed", "book_sleep", "book_sleeping", "book_finished", "book_download", "book_remove", "local_status", "local_scan", "local_add_folder", "local_remove_folder", "local_suggestion", "local_albums", "local_artists", "local_tracks", "local_liked", "local_folder", "local_below", "local_search", "local_lists", "local_list_create", "local_reveal", "video_colors",
             "track_lyrics",
             "track_lyrics_timed",
             "video_probe",

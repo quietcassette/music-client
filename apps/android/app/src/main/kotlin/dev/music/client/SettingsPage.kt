@@ -1,5 +1,9 @@
 package dev.music.client
 
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +62,7 @@ private val QUALITY = listOf(Preset.DATA_SAVER to "Data saver", Preset.NORMAL to
 fun SettingsPage() {
     val vm = LocalVm.current
     val auth by vm.auth.collectAsStateWithLifecycle()
+    val channels by vm.channels.collectAsStateWithLifecycle()
     val quality by vm.quality.collectAsStateWithLifecycle()
     val cache by vm.cacheMb.collectAsStateWithLifecycle()
     val similar by vm.similarOn.collectAsStateWithLifecycle()
@@ -89,6 +94,10 @@ fun SettingsPage() {
                 Btn("Import", main = true, enabled = cookie.isNotBlank()) { vm.importCookies(cookie); cookie = "" }
             }
         }
+        if (channels.isNotEmpty()) group("Channel") {
+            Line("Each channel of your account has its own playlists and likes.", Ui.t4, lines = 3)
+            ChannelList(channels) { vm.chooseChannel(it) }
+        }
         group("Audio quality") {
             Line("On Wi-Fi", Ui.t4); Seg(QUALITY, quality.wifi) { vm.setQuality(QualitySettings(it, quality.cellular)) }
             Line("On mobile data", Ui.t4); Seg(QUALITY, quality.cellular) { vm.setQuality(QualitySettings(quality.wifi, it)) }
@@ -107,6 +116,32 @@ fun SettingsPage() {
         }
         group("If music stops in the background") { Line("Open Android’s settings for this app and set Battery to Unrestricted.", Ui.t4, lines = 3) }
         group("About") { Line("Version ${BuildInfo.version(androidx.compose.ui.platform.LocalContext.current)}. Not made by or connected with Google or YouTube.", Ui.t4, lines = 3) }
+    }
+}
+
+@Composable
+private fun ChannelList(all: List<uniffi.music_android.AccountChannel>, onPick: (String) -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    for (c in all) Row(Modifier.fillMaxWidth().clip(Ui.rs).clickable(role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(c.id) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Cover(c.photo, 44.dp, shape = androidx.compose.foundation.shape.CircleShape, icon = Icons.Rounded.Person, px = 144)
+        Column(Modifier.weight(1f).padding(start = 14.dp)) { Line(c.name, Ui.t3, color = if (c.chosen) LocalAccent.current else Ui.ink); Line(c.handle, Ui.t4) }
+        if (c.chosen) androidx.compose.material3.Icon(Icons.Rounded.Check, "Chosen", tint = LocalAccent.current)
+    }
+}
+
+/** Asked once after signing in, when the account has more than one channel. */
+@Composable
+fun ChannelSheet() {
+    val vm = LocalVm.current
+    val ask by vm.askChannel.collectAsStateWithLifecycle()
+    val all by vm.channels.collectAsStateWithLifecycle()
+    if (!ask || all.isEmpty()) return
+    // Closed without an answer: the one in use stays.
+    Sheet({ vm.chooseChannel(all.first { it.chosen }.id) }) {
+        Column(Modifier.padding(horizontal = Ui.gut, vertical = 6.dp), Arrangement.spacedBy(12.dp)) {
+            Line("Which channel do you use for music?", Ui.t2, lines = 2)
+            Line("Your account has ${all.size} channels, and each has its own playlists and likes. You can change this later in Settings.", Ui.t4, lines = 4)
+            ChannelList(all) { vm.chooseChannel(it) }
+        }
     }
 }
 

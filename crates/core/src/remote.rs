@@ -238,6 +238,46 @@ impl RustyPipeRemote {
     }
 }
 
+/// The channels in an `account/accounts_list` reply. Those without a page ID other than the first cannot be used and are left out.
+pub fn parse_channels(v: &Value, chosen: Option<&str>) -> Vec<Channel> {
+    fn text(v: &Value) -> String {
+        v["simpleText"].as_str().map(str::to_owned).unwrap_or_else(|| v["runs"].as_array().map(|a| a.iter().filter_map(|r| r["text"].as_str()).collect()).unwrap_or_default())
+    }
+    fn walk(v: &Value, out: &mut Vec<Channel>) {
+        match v {
+            Value::Object(o) => {
+                if let Some(i) = o.get("accountItem") {
+                    let id = find_key(i, "pageId").unwrap_or_default();
+                    let name = text(&i["accountName"]);
+                    // An account may have no channel at all; there is nothing to see in it.
+                    if !name.is_empty() && i["hasChannel"] != false && out.iter().all(|c| c.id != id) && id.bytes().all(|b| b.is_ascii_digit()) {
+                        let photo = i.pointer("/accountPhoto/thumbnails").and_then(|t| t.as_array()).and_then(|a| a.last()).and_then(|t| t["url"].as_str()).map(|u| if u.starts_with("//") { format!("https:{u}") } else { u.to_owned() });
+                        out.push(Channel { id, name, handle: text(&i["channelHandle"]), photo, chosen: false });
+                    }
+                    return;
+                }
+                o.values().for_each(|c| walk(c, out));
+            }
+            Value::Array(a) => a.iter().for_each(|c| walk(c, out)),
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    walk(v, &mut out);
+    out.iter_mut().for_each(|c| c.chosen = c.id == chosen.unwrap_or_default());
+    out
+}
+
+impl RustyPipeRemote {
+    pub async fn channels(&self) -> CoreResult<Vec<Channel>> {
+        let v = self.post("account/accounts_list", json!({})).await?;
+        Ok(parse_channels(&v, self.rp.user_auth_channel().as_deref()))
+    }
+    pub(crate) async fn set_channel(&self, id: Option<String>) -> CoreResult<()> {
+        Ok(self.rp.user_auth_set_channel(id).await?)
+    }
+}
+
 impl AuthBackend for RustyPipeRemote {
     async fn set_cookie_header(&self, cookie: String) -> CoreResult<()> {
         Ok(self.rp.user_auth_set_cookie(cookie).await?)
@@ -678,7 +718,8 @@ pub fn parse_playlist_tracks(v: &Value) -> (Vec<TrackMeta>, Option<String>) {
             .and_then(|t| t.get("url")).and_then(|u| u.as_str()).map(str::to_owned);
         Some(TrackMeta { id, title, duration_s, artist_name, artist_id, album_id, album_title, cover_url })
     }
-    fn walk(v: &Value, out: &mut Vec<TrackMeta>, cont: &mut Option<String>) {
+    /// `mine`: inside the list itself. After it the page has suggested songs with a continuation of their own, which do not belong to it.
+    fn walk(v: &Value, mine: bool, out: &mut Vec<TrackMeta>, cont: &mut Option<String>) {
         match v {
             Value::Object(o) => {
                 if let Some(r) = o.get("musicResponsiveListItemRenderer") {
@@ -689,18 +730,18 @@ pub fn parse_playlist_tracks(v: &Value) -> (Vec<TrackMeta>, Option<String>) {
                     if let Some(t) = o.get("continuationCommand").and_then(|c| c.get("token")).and_then(|t| t.as_str()) {
                         *cont = Some(t.to_string());
                     }
-                    if let Some(t) = o.get("nextContinuationData").and_then(|c| c.get("continuation")).and_then(|t| t.as_str()) {
+                    if let Some(t) = o.get("nextContinuationData").filter(|_| mine).and_then(|c| c.get("continuation")).and_then(|t| t.as_str()) {
                         *cont = Some(t.to_string());
                     }
                 }
-                o.values().for_each(|c| walk(c, out, cont));
+                o.iter().for_each(|(k, c)| walk(c, mine || matches!(k.as_str(), "musicPlaylistShelfRenderer" | "musicPlaylistShelfContinuation"), out, cont));
             }
-            Value::Array(a) => a.iter().for_each(|c| walk(c, out, cont)),
+            Value::Array(a) => a.iter().for_each(|c| walk(c, mine, out, cont)),
             _ => {}
         }
     }
     let (mut out, mut cont) = (Vec::new(), None);
-    walk(v, &mut out, &mut cont);
+    walk(v, false, &mut out, &mut cont);
     (out, cont)
 }
 

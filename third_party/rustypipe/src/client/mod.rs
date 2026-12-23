@@ -402,6 +402,8 @@ struct RustyPipeOpts {
     report: bool,
     strict: bool,
     auth: Option<bool>,
+    /// Leave out which channel was chosen (music-app addition)
+    first_channel: bool,
     visitor_data: Option<String>,
 }
 
@@ -558,6 +560,7 @@ impl Default for RustyPipeOpts {
             report: false,
             strict: false,
             auth: None,
+            first_channel: false,
             visitor_data: None,
         }
     }
@@ -1721,6 +1724,22 @@ impl RustyPipe {
         Ok(())
     }
 
+    /// The channel of the account that is used instead of its first one (music-app addition)
+    pub fn user_auth_channel(&self) -> Option<String> {
+        self.user_auth_cookie().ok()?.channel_syncid
+    }
+
+    /// Use another channel of the signed-in account; `None` is its first one (music-app addition)
+    pub async fn user_auth_set_channel(&self, channel: Option<String>) -> Result<(), Error> {
+        {
+            let mut c = self.inner.cache.auth_cookie.write().unwrap();
+            let cookie = c.as_mut().ok_or(Error::Auth(AuthError::NoLogin))?;
+            cookie.channel_syncid = channel;
+        }
+        self.store_cache().await;
+        Ok(())
+    }
+
     /// Get the version string (e.g. `rustypipe-botguard 0.1.1`) of the used botguard binary
     pub async fn version_botguard(&self) -> Option<String> {
         self.inner.botguard.as_ref().map(|bg| bg.version.to_owned())
@@ -1788,6 +1807,13 @@ impl RustyPipeQuery {
     #[must_use]
     pub fn authenticated(mut self) -> Self {
         self.opts.auth = Some(true);
+        self
+    }
+
+    /// Send the request as the first channel of the account, whichever was chosen (music-app addition)
+    #[must_use]
+    pub fn first_channel(mut self) -> Self {
+        self.opts.first_channel = true;
         self
     }
 
@@ -2144,7 +2170,7 @@ impl RustyPipeQuery {
                 if let Some(session_index) = auth_cookie.session_index {
                     r = r.header("X-Goog-AuthUser", session_index);
                 }
-                if let Some(account_syncid) = auth_cookie.channel_syncid {
+                if let Some(account_syncid) = auth_cookie.channel_syncid.filter(|_| !self.opts.first_channel) {
                     r = r.header("X-Goog-PageId", account_syncid);
                 }
                 cookie = Some(auth_cookie.cookie);

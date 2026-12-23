@@ -47,7 +47,7 @@
     "allow-search-suggest",
     "allow-search-commit",
     "allow-search-history",
-    "allow-home-recommendations", "allow-home-feed", "allow-books-status", "allow-books-sign-in", "allow-books-sign-out", "allow-books-refresh", "allow-books-all", "allow-book-view", "allow-book-play", "allow-book-go", "allow-back-to-music", "allow-book-speed", "allow-book-set-speed", "allow-book-sleep", "allow-book-sleeping", "allow-book-finished", "allow-book-download", "allow-book-remove", "allow-local-status", "allow-local-scan", "allow-local-add-folder", "allow-local-remove-folder", "allow-local-suggestion", "allow-local-albums", "allow-local-artists", "allow-local-tracks", "allow-local-liked", "allow-local-folder", "allow-local-below", "allow-local-search", "allow-local-lists", "allow-local-list-create", "allow-local-reveal", "allow-video-colors",
+    "allow-home-recommendations", "allow-home-feed", "allow-account-channels", "allow-account-choose", "allow-books-status", "allow-books-sign-in", "allow-books-sign-out", "allow-books-refresh", "allow-books-all", "allow-book-view", "allow-book-play", "allow-book-go", "allow-back-to-music", "allow-book-speed", "allow-book-set-speed", "allow-book-sleep", "allow-book-sleeping", "allow-book-finished", "allow-book-download", "allow-book-remove", "allow-local-status", "allow-local-scan", "allow-local-add-folder", "allow-local-remove-folder", "allow-local-suggestion", "allow-local-albums", "allow-local-artists", "allow-local-tracks", "allow-local-liked", "allow-local-folder", "allow-local-below", "allow-local-search", "allow-local-lists", "allow-local-list-create", "allow-local-reveal", "allow-video-colors",
     "allow-track-lyrics",
     "allow-track-lyrics-timed",
     "allow-video-probe",

@@ -17,6 +17,8 @@ export interface Track {
 export interface Album { id: string; playlist_id: string | null; title: string; artist_name: string; artist_id: string | null; year: number | null; cover_url: string | null }
 export interface Artist { id: string; name: string; avatar_url: string | null }
 export interface Playlist { id: string; title: string; thumbnail_url: string | null; track_count: number | null; owned: boolean }
+/** One of the channels of the account; `id` is empty for its first one. */
+export interface Channel { id: string; name: string; handle: string; photo: string | null; chosen: boolean }
 export interface BooksStatus { link: "none" | "connected" | "away" | "expired"; server: string; user: string; books: number }
 export interface Book { id: string; title: string; author: string; narrator: string; series: string; duration_ms: number; size: number; added: number; cover_url: string; at_ms: number; finished: boolean; heard: number; kept: boolean; loading: number | null }
 export interface BookChapter { title: string; start_ms: number; end_ms: number }
@@ -163,6 +165,8 @@ export const api = {
   audioFxGet: () => invoke<AudioFx>("audio_fx_get"),
   audioFxSet: (fx: AudioFx) => invoke<FxReport>("audio_fx_set", { fx }),
   audioDevices: () => invoke<AudioDevice[]>("audio_devices"),
+  accountChannels: () => invoke<{ channels: Channel[]; ask: boolean }>("account_channels"),
+  accountChoose: (id: string) => invoke("account_choose", { id }),
   booksStatus: () => invoke<BooksStatus>("books_status"),
   booksSignIn: (server: string, user: string, password: string, open: boolean) => invoke("books_sign_in", { server, user, password, open }),
   booksSignOut: () => invoke("books_sign_out"),

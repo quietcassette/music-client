@@ -124,6 +124,33 @@ class PlaybackTest {
         c.release(); player.release()
     }
 
+    /** Another channel of the account has another library, and its songs play. Needs an account with two channels. */
+    @Test fun anotherChannelHasItsOwnLibrary() {
+        assumeTrue(System.getenv("MUSIC_TEST_DATA") != null)
+        val app = RuntimeEnvironment.getApplication() as AccountApp
+        val core = bg { app.core }
+        bg { core.validateSession() }
+        val all = bg { core.channels() }
+        assumeTrue(all.size > 1)
+        println("play channels ${all.size}, asked before: ${core.channelAsked()}")
+        val before = bg { core.playlists(true) }.map { it.id }.toSet()
+        bg { core.chooseChannel(all.first { !it.chosen }.id) }
+        assertTrue(core.channelAsked() && bg { core.channels() }.count { it.chosen } == 1)
+        val lists = bg { core.playlists(true) }
+        assertTrue("the same playlists as before", lists.isNotEmpty() && lists.none { it.id in before && it.owned })
+        val sizes = lists.filter { it.owned }.map { l -> bg { core.playlistEntries(l.id, true) } }
+        println("play channel playlists ${sizes.map { it.size }}, likes ${bg { core.likedTracks(true) }.size}")
+        // YouTube sends lists a hundred at a time; one that ends there was cut.
+        assertTrue("a playlist was cut", sizes.none { it.size == 100 })
+        val player = ExoPlayer.Builder(app, silent).setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DataSource.Factory { app.streams().createDataSource() })).build()
+        val c = PlaybackCoordinator(app, app, player, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)) {}
+        c.startEntry(bg { core.playSingle(sizes.maxBy { it.size }.first().track) }!!)
+        val ms = wait(20_000) { player.isPlaying && player.currentPosition > 50 }
+        println("play channel song: ${ms}ms, error ${player.playerError?.errorCodeName}")
+        assertTrue(player.isPlaying)
+        c.release(); player.release()
+    }
+
     /** How long a tap on a song nobody prepared takes, step by step. Needs an account. */
     @Test fun howLongATapTakes() {
         assumeTrue(System.getenv("MUSIC_TEST_DATA") != null)
